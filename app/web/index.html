@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="token" content="__APP_TOKEN__">
+  <meta name="stale" content="__APP_STALE__">
+  <title>Campaign Studio</title>
+  <link rel="icon" type="image/png" href="/icon.png">
+  <script>try { const q = new URLSearchParams(location.search); const t = q.get("theme") || localStorage.getItem("cs-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; if (q.get("still")) document.documentElement.classList.add("still"); } catch (e) {}</script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="splash" id="splash"><div class="splash-in"><img src="/icon.png" alt=""><b>Campaign Studio</b><div class="bar"><i></i></div></div></div>
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="#/home">
+        <img src="/icon.png" alt="" width="36" height="36">
+        <span><b>Campaign Studio</b><small>Email outreach</small></span>
+      </a>
+      <nav id="nav"></nav>
+      <div class="side-bottom">
+        <div class="engine-card" id="engine-card"></div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title" id="page-title"></div>
+        <div class="topbar-right">
+          <button class="search-btn" id="search-btn" title="Search and jump anywhere">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>Search or jump to…</span><kbd>Ctrl K</kbd>
+          </button>
+          <label class="switch-pill" id="pause-switch" title="Turn all sending on or off">
+            <input type="checkbox" id="pause-toggle">
+            <span class="switch"></span>
+            <span id="pause-label">Sending on</span>
+          </label>
+          <button class="btn ghost icon" id="theme-btn" title="Light / dark mode"></button>
+          <a class="btn ghost sm" href="#/help">Help</a>
+        </div>
+      </header>
+      <div class="view" id="view"></div>
+    </main>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toasts"></div>
+  <script src="/cselect.js"></script>
+  <script src="/fx.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

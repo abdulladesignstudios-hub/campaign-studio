@@ -1,0 +1,38 @@
+# Your own data: leads, campaigns, encrypted passwords, logs. Never upload this.
+data/
+*.db
+*.db-shm
+*.db-wal
+*.log
+running.lock
+port.txt
+
+# The extension copy the app makes for Chrome
+Maps Extension/
+
+# Build output (put the installer on the GitHub Releases page instead)
+build/
+release/
+dist/
+*.spec
+
+# Python
+__pycache__/
+*.pyc
+
+# Local tool settings (contain this computer's paths)
+.claude/
+
+# Big demo videos: upload them to a release or YouTube instead
+marketing/*.mp4
+
+# Old installers, demo videos and build leftovers kept on this computer only
+_private*/
+
+# Lead lists you export or import (may contain real people's emails)
+*.csv
+*.xlsx
+
+# Windows
+Thumbs.db
+desktop.ini

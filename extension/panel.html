@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campaign Studio Maps Collector</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header class="top">
+    <img src="icons/icon48.png" alt="" width="30" height="30">
+    <div class="name"><b>Maps Collector</b><small>Campaign Studio</small></div>
+    <button class="conn" id="conn" type="button"><i></i><span>Checking…</span></button>
+  </header>
+
+  <section class="card pair" id="pair" hidden>
+    <h3>Connect to Campaign Studio</h3>
+    <p>In the app, open <b>Find leads → Extension setup</b> and copy the pairing code.</p>
+    <div class="row"><input id="code" type="text" placeholder="CS-8765-…" spellcheck="false" autocomplete="off"><button class="btn pri" id="pair-btn" type="button">Connect</button></div>
+    <p class="err" id="pair-err"></p>
+  </section>
+
+  <!-- what the user sells: decides which businesses are hot leads (saved in the app) -->
+  <label class="sell" id="sell-box" hidden><span>What do you sell?</span><select id="sell"></select></label>
+
+  <!-- the current tab: a red card with spiky flames, like the app's home card -->
+  <section class="now" id="now">
+    <div class="fire"></div>
+    <div class="now-top"><span class="tag" id="now-tag">This tab</span><span class="live" id="now-live"></span></div>
+    <div class="q" id="now-q">Open Google Maps</div>
+    <div class="count" id="now-count" hidden><b id="now-found">0</b><span id="now-unit">found in this search</span></div>
+    <div class="bar" id="now-bar" hidden><i></i></div>
+    <p class="msg" id="now-msg">Search for a type of business, for example “dentists in Austin”.</p>
+    <div class="job" id="job" hidden></div>
+    <div class="acts">
+      <button class="btn hot" id="collect" type="button" hidden>Collect this search</button>
+      <button class="btn stop" id="stop" type="button" hidden>Stop</button>
+      <button class="btn hot" id="open-maps" type="button">Open Google Maps</button>
+    </div>
+  </section>
+
+  <button class="btn pri block waiting" id="send" type="button" hidden>Send to Campaign Studio</button>
+  <p class="note solo" id="note"></p>
+
+  <details class="card batch" id="batch">
+    <summary><span><b>Many searches at once</b><small>e.g. dentists in 10 cities, one after another</small></span><i class="chev"></i></summary>
+    <textarea id="queries" placeholder="One search per line:&#10;dentists in Austin&#10;dentists in Dallas&#10;cafes in Melbourne"></textarea>
+    <div class="two"><button class="btn pri" id="start" type="button">Start</button><button class="btn stop" id="bstop" type="button" hidden>Stop</button></div>
+    <div class="progress" id="progress"></div>
+    <details class="more"><summary>Options</summary>
+      <div class="opts">
+        <label>Per search<select id="max"><option value="20">20</option><option value="60">60</option><option value="120">All (120)</option></select></label>
+        <label>Pause<select id="pause"><option value="10">10 sec</option><option value="20">20 sec</option><option value="40">40 sec</option><option value="90">90 sec</option></select></label>
+      </div>
+    </details>
+  </details>
+
+  <div class="links"><a id="csv">Download everything as CSV (<span id="total">0</span>)</a><span>·</span><a id="clear">Clear</a></div>
+  <p class="foot">Sign in to Google in this browser, or Maps only shows about 9 results per search.</p>
+  <script src="cselect.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>
