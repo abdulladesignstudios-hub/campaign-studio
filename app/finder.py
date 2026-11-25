@@ -1,9 +1,11 @@
-"""Lead finder: the Google Maps browser extension collects businesses (name, phone, website...) and sends them here.
-Campaign Studio then visits each business's own website to find a contact email address."""
+"""Lead finder: you paste a list of businesses (from an AI chat, a spreadsheet, anywhere) and Campaign Studio visits
+each business's own website to find a real contact email address, and checks every address before it's used.
+
+AI tools are good at naming real businesses and their websites, but they often guess email addresses. So an email
+from the list is only trusted once it's found on the business's own website; otherwise it's kept but marked Risky."""
 import html
 import json
 import logging
-import math
 import os
 import re
 import ssl
@@ -16,7 +18,7 @@ import urllib.robotparser
 from concurrent.futures import ThreadPoolExecutor
 
 import db
-import heat
+import paste
 import verify
 import version
 
@@ -363,10 +365,6 @@ def find_email(website, name=""):
     if page is None:
         return "", [], "blocked", info
     info["year"] = site_year(page)
-    try:
-        info["site"] = heat.site_signals(page, final)   # what a seller would want to know (old site, booking, hiring…)
-    except Exception:  # noqa: BLE001
-        log.exception("site signals failed on %s", website)
     emails = extract_emails(page)
     site_host = host_of(final) or host_of(website)
     if not any(same_org(e.partition("@")[2], site_host) for e in emails):
@@ -468,12 +466,6 @@ def grade(email, website, name, year=None):
 
 # ======================================================================= jobs
 
-def current_sell():
-    """What the user sells (picked once, in the app or the extension): decides which leads are hot."""
-    s = db.get_setting("sell", "") or ""
-    return s if s in heat.SELL_KEYS else ""
-
-
 def _existing_emails():
     return {r["email"] for r in db.q("SELECT DISTINCT email FROM leads")} | {r["email"] for r in db.q("SELECT email FROM suppressions")}
 
@@ -511,81 +503,53 @@ def _new_job(source, what, place, limit, message):
     return job
 
 
-def _num(v):
-    try:
-        f = float(v)
-        return f if math.isfinite(f) else None
-    except (TypeError, ValueError):
-        return None
+MAX_LIST = 1000
 
 
-def _unwrap_google_link(url):
-    """Google sometimes wraps a business's website as google.com/url?q=<real site>."""
-    try:
-        p = urllib.parse.urlsplit(url)
-    except ValueError:
-        return url
-    if "google." in (p.hostname or "") and p.path.startswith("/url"):
-        q = urllib.parse.parse_qs(p.query)
-        return (q.get("q") or q.get("url") or [""])[0]
-    return url
-
-
-def start_places(label, places, source="gmaps"):
-    """Businesses collected by the Google Maps browser extension: go straight to their websites."""
-    clean, seen = [], set()
-    for p in (places or [])[:5000]:
-        if not isinstance(p, dict):
-            continue
-        name = str(p.get("name") or "").strip()[:200]
-        if not name:
-            continue
-        key = str(p.get("id") or p.get("maps_url") or name.lower())[:300]
-        if key in seen:
-            continue
-        seen.add(key)
-
+def start_list(label, text):
+    """A list you pasted: read it, then go to each business's website for its real email."""
+    rows = paste.parse(text)
+    if not rows:
+        raise FinderError("Couldn't find any businesses in what you pasted. Paste the list with each business's "
+                          "name and website (a table, a numbered list or spreadsheet rows all work).")
+    too_many = len(rows) > MAX_LIST
+    rows = rows[:MAX_LIST]
+    clean = []
+    for i, p in enumerate(rows):
         def f(k, n=300):
             return re.sub(r"\s+", " ", str(p.get(k) or "")).strip()[:n]
-        site = _unwrap_google_link(f("website", 800))
+        site = f("website", 800)
         site = clean_website(site) if re.match(r"^https?://", site, re.I) and "google." not in host_of(site) else ""
-        closed = f("closed", 20).lower()
-        clean.append({"key": "gm:" + key, "name": name, "category": f("category", 120), "address": f("address"), "city": "",
-                      "phone": f("phone", 60), "website": site, "lat": _num(p.get("lat")), "lon": _num(p.get("lon")),
-                      "rating": f("rating", 10), "reviews": f("reviews", 20), "maps_url": f("maps_url", 800),
-                      "closed": closed if closed in ("permanent", "temporary") else "",
-                      "platform_site": bool(site) and is_platform(host_of(site)), "maps_booking": bool(p.get("maps_booking"))})
-    if not clean:
-        raise FinderError("No businesses were sent.")
-    label = re.sub(r"\s+", " ", str(label or "")).strip()[:150] or "Google Maps"
-    job = _new_job(source, label, "", len(clean), "Got %d businesses from Google Maps…" % len(clean))
+        listed = f("email", 254).lower()
+        guessed_site = False
+        if not site and listed:
+            # an email at the business's own domain tells us where its website is
+            dom = listed.partition("@")[2]
+            if dom and dom not in FREE_MAIL and not verify.check(listed)[0] == "bad":
+                site, guessed_site = "https://" + dom, True
+        clean.append({"key": "ls:%d:%s" % (i, (listed or site or f("name")).lower()[:200]), "name": f("name", 200),
+                      "first_name": f("first_name", 80), "category": f("category", 120), "address": f("address"),
+                      "phone": f("phone", 60), "website": site, "site_guessed": guessed_site, "listed_email": listed,
+                      "lat": None, "lon": None})
+    label = re.sub(r"\s+", " ", str(label or "")).strip()[:150] or time.strftime("List from %d %b, %H:%M")
+    job = _new_job("list", label, "", len(clean), "Read %d businesses from your list…" % len(clean))
     job["place_label"] = ""
+    if too_many:
+        job["note"] = "Only the first %d businesses were used. Paste the rest separately." % MAX_LIST
     threading.Thread(target=_run, args=(job, clean), daemon=True, name="finder-" + job["id"]).start()
     return job
 
 
-def _area_of(places):
-    pts = [(p["lat"], p["lon"]) for p in places if p.get("lat") is not None and p.get("lon") is not None]
-    if not pts:
-        return None
-    lats, lons = [a for a, _ in pts], [b for _, b in pts]
-    pad_lat = max(0.005, (max(lats) - min(lats)) * 0.08)
-    pad_lon = max(0.005, (max(lons) - min(lons)) * 0.08)
-    return {"south": min(lats) - pad_lat, "north": max(lats) + pad_lat, "west": min(lons) - pad_lon, "east": max(lons) + pad_lon,
-            "lat": sum(lats) / len(lats), "lon": sum(lons) / len(lons)}
-
-
 def _run(job, places):
     try:
-        job["area"] = _area_of(places)
         existing = _existing_emails()
         results = []
         for i, p in enumerate(places):
             results.append(dict(p, id=i, email="", emails=[], email_source="", existing=False, quality="", quality_note="",
-                                status="closed" if p.get("closed") else "queued" if p["website"] else "no_site"))
+                                status="closed" if p.get("closed") else "queued" if p["website"] or p.get("listed_email") else "no_site"))
         job["results"] = results
         job["found"] = len(results)
-        job["with_site"] = sum(1 for r in results if r["website"])
+        job["with_site"] = sum(1 for r in results if r["status"] == "queued")
         job["rev"] += 1
         job["phase"] = "websites"
         job["message"] = "Visiting websites to find email addresses…"
@@ -595,28 +559,50 @@ def _run(job, places):
             if job["cancel"]:
                 return
             r["status"] = "checking"
+            r["dropped"] = []
             job["rev"] += 1
             try:
-                best, emails, status, info = find_email_cached(r["website"], r["name"])
+                best, emails, status, info = find_email_cached(r["website"], r["name"]) if r["website"] else ("", [], "no_site", {})
             except Exception:  # noqa: BLE001
                 log.exception("email finder crashed on %s", r["website"])
                 best, emails, status, info = "", [], "error", {}
+            if r.get("site_guessed") and status == "error":
+                status = "no_site"   # we only guessed the website from their email; it not loading says little
+            listed = r.get("listed_email") or ""
+            if listed and listed in emails:
+                best = listed   # the email in your list is on their website: the best confirmation there is
+                emails = [listed] + [e for e in emails if e != listed]
             q, note = grade(best, r["website"], r["name"], info.get("year")) if best else ("", "")
+            if listed and best and listed != best and q != "bad":
+                note = (note + ". " if note else "") + "Your list said %s, but their website shows this one" % listed
+            if listed and not best:
+                # not on their website: keep it, but only if the address can work, and never ticked by itself
+                verdict, why = verify.check(listed)
+                if verdict == "bad":
+                    r["dropped"] = [[listed, why]]
+                else:
+                    best, emails, q = listed, [listed], "risky"
+                    note = ("Only from your list: it isn't on their website, so it may be a guess. Check it before you use it"
+                            if r["website"] and status in ("found", "none") else
+                            "Only from your list: we couldn't open their website to confirm it, so it may be a guess"
+                            if r["website"] and not r.get("site_guessed") else
+                            "Only from your list, with no website to confirm it on, so it may be a guess")
+                    status = "found"
             if q == "bad":   # can't happen (bad ones are dropped), but never pass one on
                 best, emails, status, q, note = "", [], "none", "", ""
             if job["cancel"]:
                 if best and not r["email"]:  # keep an email that arrived just after Stop
-                    r.update(email=best, emails=emails, email_source="website", status="found", existing=best in existing,
+                    r.update(email=best, emails=emails, email_source="list" if q == "risky" and best == listed else "website",
+                             status="found", existing=best in existing,
                              quality=q, quality_note=note)
                     job["emails"] = sum(1 for x in results if x["email"])
                     job["rev"] += 1
                 return
-            r["dropped"] = (info.get("dropped") or [])[:5]
-            r["signals"] = info.get("site") or {}
+            r["dropped"] = (r.get("dropped") or []) + (info.get("dropped") or [])[:5]
             r["year"] = info.get("year")
             if best:
-                r.update(email=best, emails=emails, email_source="website", existing=best in existing,
-                         quality=q, quality_note=note)
+                r.update(email=best, emails=emails, email_source="list" if q == "risky" and best == listed else "website",
+                         existing=best in existing, quality=q, quality_note=note)
             r["status"] = "found" if r["email"] else status
             with _lock:
                 job["checked"] += 1
@@ -683,8 +669,6 @@ def snapshot(job):
             "emails", "results", "area", "error", "note", "started", "finished", "rev")
     out = {k: job.get(k) for k in keep}
     out["place_label"] = job.get("place_label", job["place"])
-    out["sell"] = current_sell()
-    out["heat"] = heat.apply(out["results"], out["sell"])
     if job["phase"] == "searching" and not job["results"]:
         out["preview"] = job.get("preview", [])
     return out
@@ -706,8 +690,6 @@ def load_history(hid):
     d.update(id="h%d" % r["id"], status="done", phase="done", message="", checked=d.get("with_site", 0),
              started=r["created_at"], finished=r["created_at"], error=None, note="", rev=1,
              place_label=d.get("place", ""), limit=len(d.get("results", [])))
-    d["sell"] = current_sell()
-    d["heat"] = heat.apply(d.get("results", []), d["sell"])
     return d
 
 

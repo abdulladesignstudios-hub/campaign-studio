@@ -2,7 +2,7 @@
 
 **Free, open-source cold-email outreach that runs on your own Windows computer.** Think Instantly or Lemlist, but with no subscription and no cloud: your leads, emails and passwords never leave your PC.
 
-It comes with a **Google Maps browser extension** (Chrome and Edge) that collects local businesses, finds their email addresses and tells you which ones are hot leads for what you sell.
+No list of leads yet? Ask an AI chat like Gemini or ChatGPT for businesses, paste its answer into Campaign Studio, and it visits each business's own website to find and check a real email address.
 
 ![Dashboard](marketing/1-dashboard.png)
 
@@ -22,15 +22,23 @@ This tool sends real emails from your real email account. Please be a good sende
 
 You are responsible for how you use it.
 
-### About the Google Maps extension: be realistic
+### Finding leads with AI: be realistic
 
-I want to be upfront: **the extension has flaws.**
+**AI lists aren't perfect.** AI tools are good at naming real businesses and their websites, but they sometimes list places that have closed, mix up websites, or **make up email addresses that look real**. Sending to made-up addresses means bounces, and bounces hurt your sender reputation and can get your email account blocked.
 
-- **It won't find you a crazy number of leads.** Google Maps only shows a limited number of results per search (about 9 if you're not signed in to Google, about 120 at most if you are), and many small businesses don't put an email address on their website at all.
-- **Google changes Maps often**, so parts of the extension can break until they're fixed.
-- **Collecting from Google Maps may go against Google's terms of service.** Use it lightly and at your own risk.
+What Campaign Studio does about it:
+- It opens each business's own website and looks for their email there. Emails it finds there are marked **Safest** or **Good** and ticked for you.
+- Emails that only came from the AI are kept but marked **Not confirmed** and left unticked.
+- Emails at domains with no mail server are thrown out.
 
-**For the best results, pair it with your own verified list of leads.** A list that's been through a proper email-verification service means far fewer bounces. Bounces hurt your sender reputation and can get your email account blocked. Use the extension to top up your list, not as your only source.
+How to get good results:
+- **Use an AI that searches the web.** Gemini does by default. In ChatGPT, turn on Search. Without it, the AI answers from memory and gets more wrong.
+- **Ask for websites, not just emails.** A real website is how Campaign Studio finds a real email. The app gives you a ready-made request to copy that asks for exactly this.
+- **Ask for 25 to 50 at a time**, and be specific about the area ("dentists in Round Rock, Texas", not "dentists in Texas"). For more, ask for "50 more, different from the ones above".
+- **Look before a big send.** Open a few websites from your results and make sure they're real businesses you'd want to email.
+- **Expect gaps.** Many small businesses only have a contact form, so there's no email to find.
+
+**For the best results, use your own verified list of leads.** A list that's been through a proper email-verification service means far fewer bounces. Treat AI lists as a way to top up your list, not your only source.
 
 I've tried to make the tool as safe as possible:
 - Every email address is checked before you can use it.
@@ -47,22 +55,13 @@ But no tool can promise zero bounces. A true "does this exact inbox exist?" chec
 - **Campaigns:**
   - A first email plus follow-ups, sent slowly during your chosen hours.
   - Works from one or more Gmail accounts, or Zoho, Yahoo, iCloud or business email.
-- **Find leads (Google Maps extension):**
-  - Search Google Maps and press **Collect** in the side panel. Batch searches across many areas work too.
-  - The businesses go to Campaign Studio by themselves, and it visits each website to find an email address.
+- **Find leads (with any AI chat):**
+  - Fill in what kind of business and where, and copy the ready-made request into Gemini, ChatGPT or any AI chat.
+  - Paste the answer back. Tables, numbered lists and spreadsheet rows all work.
+  - Campaign Studio visits each business's website to find and check a real email address, then you add the good ones to a lead list.
 - **Email checks:** every address is checked before you can use it.
   - Thrown out: domains with no mail server, typos (`gmial.com`), throwaway inboxes and template placeholders.
-  - Closed businesses are skipped.
-  - Each email is marked **Safest**, **Good** or **Risky**. Risky ones stay unticked.
-- **Hot leads:** pick **What do you sell?** once:
-  - websites
-  - marketing and reviews
-  - booking software
-  - recruiting
-  - supplies for established businesses
-  - services for new businesses
-
-  Every business is then marked **Hot**, **Warm** or **Cold** with the reason, for example "Website last updated 2016", "No online booking", "Hiring right now" or "Only 12 reviews". Hot leads go to the top. Review counts need the browser to be signed in to Google.
+  - Each email is marked **Safest**, **Good**, **Risky** or **Not confirmed**. Only Safest and Good are ticked for you.
 - **Personalisation:**
   - Variables such as `{{first_name}}` and `{{company}}`, plus any spreadsheet column.
   - Fallbacks for missing values.
@@ -88,7 +87,7 @@ But no tool can promise zero bounces. A true "does this exact inbox exist?" chec
 1. Download `CampaignStudio-Setup-<version>.exe` from the **Releases** page of this repository.
 2. Windows may show **"Windows protected your PC"**. That happens with every new app that isn't code-signed. Click **More info → Run anyway**.
 3. Click **Install**. It installs just for you (no admin password needed) and opens the app.
-4. Follow the 4 steps on the Home screen: connect your email, import leads, write your emails, launch.
+4. Follow the 4 steps on the Home screen: connect your email, add leads (import your own list, or use **Find leads**), write your emails, launch.
 
 To uninstall: Windows Settings → Apps → Campaign Studio → Uninstall. It asks whether to keep your data.
 
@@ -99,13 +98,7 @@ To uninstall: Windows Settings → Apps → Campaign Studio → Uninstall. It as
 
 The app needs no extra packages. It runs on Python's standard library only.
 
-### The Google Maps extension
-1. In the app, open **Find leads → Extension setup** and follow the steps. It shows you the folder to load.
-2. In Chrome or Edge, open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click **Load unpacked** and pick that folder.
-3. Copy the pairing code from the app into the extension's side panel.
-4. **Sign in to Google in that browser.** Signed out, Maps shows only about 9 results per search and hides review counts.
-
-The `guide\` folder has illustrated PDF guides for the app and the extension.
+The `guide\` folder has an illustrated PDF guide.
 
 ## Build the installer yourself
 1. Change the version number in `app\version.py` if you like.
@@ -120,9 +113,8 @@ The `guide\` folder has illustrated PDF guides for the app and the extension.
 
 | Folder / file | What it is |
 |---|---|
-| `app\` | The app: a small local web server in Python (`server.py`, `engine.py` sends, `finder.py` finds emails, `verify.py` checks them, `heat.py` scores hot leads) and the interface in `app\web\`. |
-| `extension\` | The Google Maps extension (Chrome/Edge, Manifest V3). |
-| `guide\` | PDF guides (made from the HTML files next to them). |
+| `app\` | The app: a small local web server in Python (`server.py`, `engine.py` sends, `paste.py` reads pasted lists, `finder.py` finds emails on websites, `verify.py` checks them) and the interface in `app\web\`. |
+| `guide\` | The PDF guide (made from the HTML file next to it). |
 | `marketing\` | Screenshots made from demo data, not real people. |
 | `installer\` | Builds the Windows installer (`build.py`) and the installer program itself (`setup_app.py`). |
 | `Start Campaign Studio.bat` | Runs the app straight from the source code. |

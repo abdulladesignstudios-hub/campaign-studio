@@ -1,5 +1,5 @@
 """Product name and version, shared by the app, the installer and the build script."""
 APP_NAME = "Campaign Studio"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PUBLISHER = "Campaign Studio"
 EXE_NAME = "CampaignStudio.exe"

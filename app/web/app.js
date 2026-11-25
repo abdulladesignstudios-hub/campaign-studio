@@ -249,7 +249,7 @@ const NAV = [
   ["home", "Home", "home"],
   ["campaigns", "Campaigns", "send"],
   ["leads", "Leads", "users"],
-  ["find", "Find leads", "map"],
+  ["find", "Find leads", "sparkles"],
   ["inbox", "Inbox", "inbox"],
   ["insights", "Insights", "chart"],
   ["accounts", "Email accounts", "mail"],
@@ -361,7 +361,7 @@ async function openPalette() {
     { group: "Go to", label: "Do-not-contact list", icon: "ban", run: go("#/leads/blocked") },
     { group: "Actions", label: "New campaign", icon: "plus", run: () => newCampaign() },
     { group: "Actions", label: "Import leads", icon: "upload", run: () => importWizard({ onDone: () => router() }) },
-    { group: "Actions", label: "Find leads on the map", icon: "map", run: go("#/find") },
+    { group: "Actions", label: "Find leads from a list", icon: "sparkles", run: go("#/find") },
     { group: "Actions", label: "Connect an email account", icon: "mail", run: () => addAccountWizard(() => router()) },
     { group: "Actions", label: "Check for new replies now", icon: "refresh", run: async () => { await POST("/api/inbox/refresh"); toast("Checking your inbox for replies…"); } },
     { group: "Actions", label: lastState && lastState.paused_all ? "Turn sending back on" : "Pause all sending", icon: lastState && lastState.paused_all ? "play" : "pause",
@@ -1385,7 +1385,7 @@ async function viewLeads(my) {
       ${r.lists.map((l) => `<tr class="click" data-id="${l.id}"><td class="cell-main">${esc(l.name)}</td><td>${l.count}</td><td>${l.campaigns.length ? esc(l.campaigns.join(", ")) : '<span class="muted">Not used yet</span>'}</td><td class="muted">${fmtTime(l.created_at)}</td>
         <td style="text-align:right" class="nowrap"><button class="btn sm" data-use="${l.id}">${icon("send")} Use in campaign</button></td></tr>`).join("")}
       </tbody></table></div></div><p class="small muted" style="margin-top:10px">${plural(r.total_unique, "unique email")} across all lists.</p>`
-    : `<div class="card empty"><div class="art">${icon("users")}</div><h3>Add your first leads</h3><p>Upload a spreadsheet saved as CSV, or copy and paste straight from Excel or Google Sheets. You only need an email column; first name and company make your emails more personal.</p><button class="btn primary" id="import-2">${icon("upload")} Import leads</button></div>`}
+    : `<div class="card empty"><div class="art">${icon("users")}</div><h3>Add your first leads</h3><p>Upload a spreadsheet saved as CSV, or paste straight from Excel, Google Sheets or an AI chat. You only need an email column; first name and company make your emails more personal. No list yet? Use <b>Find leads</b>.</p><button class="btn primary" id="import-2">${icon("upload")} Import leads</button></div>`}
   </div>`;
   const imp = () => importWizard({ onDone: (res) => { if (res && res.list_id) location.hash = `#/leads/${res.list_id}`; else router(); } });
   $("#import").onclick = imp;
@@ -1507,7 +1507,7 @@ function importWizard({ listId = null, onDone } = {}) {
       body: `<div class="drop" id="drop">${icon("upload")}<h4 style="margin-top:8px">Drop your CSV file here, or click to choose</h4>
           <p class="small muted" style="margin:4px 0 0">In Excel: File → Save As → "CSV UTF-8". In Google Sheets: File → Download → CSV.</p>
           <input type="file" id="file" accept=".csv,.txt,.tsv,text/csv" hidden></div>
-        <div class="row" style="margin:14px 0 6px;justify-content:space-between"><b class="small">Or paste rows from Excel / Google Sheets (include the header row)</b>
+        <div class="row" style="margin:14px 0 6px;justify-content:space-between"><b class="small">Or paste rows from Excel, Google Sheets or a table from an AI chat (include the header row)</b>
           <a href="#" id="example" class="small">Download an example file</a></div>
         <textarea id="paste" placeholder="email,first_name,company&#10;sara@bakery.com,Sara,Sara's Bakery" style="min-height:130px"></textarea>`,
       foot: `<button class="btn left" data-cancel>Cancel</button><button class="btn primary" id="next">Next ${icon("chevR")}</button>`,
@@ -1952,83 +1952,133 @@ async function viewSettings(my) {
 const FIND_STATUS = {
   queued: ["Waiting…", ""], checking: ["Checking website…", "busy"], none: ["No email on their website", ""],
   no_site: ["No website listed", ""], blocked: ["Website blocks automatic checks", ""], social: ["Only has a social media page", ""],
-  error: ["Website didn't load", ""], skipped: ["Skipped", ""], closed: ["Closed on Google Maps", ""],
+  error: ["Website didn't load", ""], skipped: ["Skipped", ""],
 };
 const QUALITY = {
   best: ["Safest", "ok", "Found on their own website, at their own domain, and that domain receives email."],
   good: ["Good", "ok", "Found on their website and clearly theirs."],
   risky: ["Risky", "warn", "Left unticked: it may bounce or not be read. Tick it yourself if you're sure."],
 };
-const HEAT = { hot: ["Hot", 0], warm: ["Warm", 1], cold: ["Cold", 2] };
-const heatRank = (r) => (r.heat ? HEAT[r.heat][1] : 3) * 2 + (r.email ? 0 : 1);
-const sellPicker = (sells, sell, id) => `<label class="sell-pick"><span>${icon("flame")}What do you sell?</span><select id="${id}">
-  ${sell ? "" : `<option value="" selected disabled>Pick one to find hot leads…</option>`}${sells.map(([k, t]) => `<option value="${k}" ${k === sell ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
 const hostName = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return u || ""; } };
 
-/* Find leads: businesses come from Google Maps through the browser extension; this page shows them arrive,
-   finds their emails, and lets you add them to a list. */
+/* what to ask an AI chat for, so its answer is easy to paste and as honest as possible */
+const aiPrompt = (what, where, n) => `Find ${n} real ${what || "[type of business]"} in ${where || "[town or city]"}. Search the web, and only include businesses that are open now and have their own website.
+
+Give me a table with these columns: Business name | Website | Email | Phone | Contact name
+
+- Website: the full address of their own website (not Facebook, Yelp, Google Maps or a directory).
+- Email: only an address you actually saw on their website or official listing. If you didn't find one, write "not found". Never guess or make one up.
+- Contact name: the owner or main contact if their website shows it, otherwise leave it empty.`;
+
+const AI_TIPS = [
+  ["AI lists are a starting point, not the truth", "AI tools sometimes list businesses that have closed, mix up websites, or invent email addresses that look real. Campaign Studio checks every one, but a few mistakes can still slip through."],
+  ["Campaign Studio double-checks every email", "It opens each business's own website and looks for their email there. Emails found there are marked <b>Safest</b> or <b>Good</b> and ticked for you. Emails that only came from the AI are marked <b>Not confirmed</b> and left unticked: they're the ones most likely to bounce."],
+  ["Websites matter more than emails", "A real website is how Campaign Studio finds a real email. If many rows say “No website listed”, ask the AI: <i>“Only include businesses with their own website, and give the full web address.”</i>"],
+  ["Use an AI that searches the web", "Gemini does this by itself. In ChatGPT, turn on <b>Search</b>. Without it, the AI answers from memory and gets more wrong."],
+  ["Ask for 25 to 50 at a time", "Long lists get sloppy. For more, ask: <i>“Give me 50 more, different from the ones above.”</i>"],
+  ["Be specific about the area", "“Dentists in Round Rock, Texas” works better than “dentists in Texas”. For more leads, try the towns next door."],
+  ["Look before a big send", "Open a few websites from your results and make sure they're real businesses you'd want to email."],
+  ["Few emails found? That's normal", "Some businesses only have a contact form on their website, so there's no email to find. Those are better reached another way."],
+];
+
+/* Find leads: paste a list of businesses (from an AI chat, a spreadsheet, anywhere). Campaign Studio visits each
+   one's website to find and check a real email address, and you add the good ones to a list. */
 async function viewFind(my, jobId) {
   setTitle("Find leads");
-  let meta = await GET("/api/finder/meta");
+  const meta = await GET("/api/finder/meta");
   if (stale(my)) return;
   if (!jobId && meta.running) jobId = meta.running;
-  // coming back to the page: show your latest search again if it's from the last few hours
+  // coming back to the page: show your latest list again if it's from the last few hours
   if (!jobId && meta.history.length && Date.now() / 1000 - meta.history[0].created_at < 3 * 3600) jobId = `h${meta.history[0].id}`;
 
+  const saved = (() => { try { return JSON.parse(localStorage.getItem("cs-ai") || "{}"); } catch (e) { return {}; } })();
   view.innerHTML = `<div class="page find">
-    <div class="page-head"><div><h2>Find leads</h2><p>Collect businesses on Google Maps with the Campaign Studio browser extension. Campaign Studio then visits each one's website to find an email address.</p></div>
-      <div class="row">${sellPicker(meta.sells || [], meta.sell, "f-sell")}<button class="btn" id="x-setup">${icon("globe")} Extension setup</button></div></div>
-    <div class="card find-hero find-how" id="f-how"></div>
+    <div class="page-head"><div><h2>Find leads</h2><p>Ask an AI chat like Gemini for a list of businesses, paste its answer here, and Campaign Studio finds and checks each one's real email address.</p></div></div>
+    <div class="card ai-start">
+      <div class="ai-step">
+        <span class="n">1</span>
+        <div class="grow">
+          <b>Ask an AI for businesses</b>
+          <p>Fill in the boxes, copy the request, and paste it into Gemini, ChatGPT or any AI chat.</p>
+          <div class="ai-fields">
+            <label><span>What kind of business?</span><input type="text" id="ai-what" placeholder="e.g. dentists" value="${esc(saved.what || "")}"></label>
+            <label><span>Where?</span><input type="text" id="ai-where" placeholder="e.g. Austin, Texas" value="${esc(saved.where || "")}"></label>
+            <label class="ai-count"><span>How many?</span><select id="ai-n">${[25, 50, 100].map((n) => `<option ${n === (saved.n || 50) ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+          </div>
+          <pre class="ai-prompt" id="ai-prompt"></pre>
+          <div class="row"><button class="btn primary" id="ai-copy">${icon("copy")} Copy request</button>
+            <button class="btn" data-open="https://gemini.google.com/app">Open Gemini ${icon("external")}</button>
+            <button class="btn ghost" data-open="https://chatgpt.com/">Open ChatGPT ${icon("external")}</button></div>
+        </div>
+      </div>
+      <div class="ai-step">
+        <span class="n">2</span>
+        <div class="grow">
+          <b>Paste the answer here</b>
+          <p>Tables, numbered lists or rows from a spreadsheet all work. Campaign Studio picks out each business's name, website and email.</p>
+          <textarea id="ai-paste" placeholder="Paste the AI's answer here, or any list of businesses with their websites…"></textarea>
+          <div class="row"><button class="btn primary lg" id="ai-go">${icon("search")} Find their emails</button><span class="small muted">Takes about a minute for 50 businesses.</span></div>
+        </div>
+      </div>
+    </div>
+    <details class="card ai-tips" id="ai-tips"><summary>${icon("info")}<span><b>AI lists aren't perfect.</b> How to get good results</span>${icon("chevronDown")}</summary>
+      <div class="ai-tip-grid">${AI_TIPS.map(([t, d]) => `<div class="ai-tip"><b>${t}</b><p>${d}</p></div>`).join("")}</div></details>
     <div id="f-live"></div>
     <div id="f-results"></div>
     <div id="f-history"></div>
   </div>`;
-  $("#x-setup").onclick = () => extensionDialog();
-  $("#f-sell").onchange = async (e) => {
+
+  const drawPrompt = () => {
+    const what = $("#ai-what").value.trim(), where = $("#ai-where").value.trim(), n = +$("#ai-n").value;
+    $("#ai-prompt").textContent = aiPrompt(what, where, n);
+    try { localStorage.setItem("cs-ai", JSON.stringify({ what, where, n })); } catch (e) { /* private window */ }
+  };
+  drawPrompt();
+  ["#ai-what", "#ai-where"].forEach((s) => $(s).addEventListener("input", drawPrompt));
+  $("#ai-n").addEventListener("change", drawPrompt);
+  $("#ai-copy").onclick = async () => {
+    if (!$("#ai-what").value.trim() || !$("#ai-where").value.trim()) {
+      toast("Fill in what kind of business and where first.", "bad");
+      (!$("#ai-what").value.trim() ? $("#ai-what") : $("#ai-where")).focus();
+      return;
+    }
+    const text = $("#ai-prompt").textContent;
+    try { await navigator.clipboard.writeText(text); } catch (e) {
+      const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+    }
+    toast("Copied. Paste it into your AI chat.", "ok");
+  };
+  $$("[data-open]").forEach((b) => b.onclick = () => POST("/api/open-url", { url: b.dataset.open }).catch((err) => toast(err.message, "bad")));
+  $("#ai-go").onclick = async (e) => {
+    const text = $("#ai-paste").value;
+    if (!text.trim()) { toast("Paste your list of businesses first.", "bad"); $("#ai-paste").focus(); return; }
+    const what = $("#ai-what").value.trim(), where = $("#ai-where").value.trim();
     try {
-      await POST("/api/finder/sell", { sell: e.target.value });
-      const first = e.target.querySelector("option[value='']");
-      if (first) first.disabled = first.hidden = true;
-      if (current) { const j = await GET(`/api/finder/jobs/${current}`); if (!stale(my) && curR) curR.update(j, true); }
-      toast(e.target.value === "any" ? "Leads won't be sorted." : "Hot leads are now at the top.", "ok");
+      const j = await withBusy(e.currentTarget, "Reading your list…", () => POST("/api/finder/paste", { text, label: what && where ? `${what} in ${where}` : "" }));
+      if (stale(my)) return;
+      $("#ai-paste").value = "";
+      history.replaceState(null, "", `#/find/${j.id}`);
+      runJob(j);
+      $("#f-live").scrollIntoView({ behavior: "smooth", block: "start" });
+      const h = await GET("/api/finder/meta");
+      if (!stale(my)) drawHistory(h.history);
     } catch (err) { toast(err.message, "bad"); }
   };
-
-  const drawHow = () => {
-    const live = meta.ext_seen && meta.now - meta.ext_seen < 90;
-    const setUp = !!meta.ext_seen || meta.history.length > 0;
-    const steps = [
-      ["Add the extension", "Once, in Chrome or Edge. It takes about two minutes.", setUp],
-      ["Search Google Maps", "For example “dentists in Austin” or “cafes in Melbourne”.", false],
-      ["Press Collect", "In the extension's side panel. The businesses arrive here by themselves and Campaign Studio finds their emails.", false]];
-    $("#f-how").innerHTML = `<div class="how-steps">${steps.map(([t, d, done], i) => `
-        <div class="how-step ${done ? "done" : ""}"><span class="n">${done ? icon("check") : i + 1}</span><div><b>${t}</b><p>${d}</p></div></div>`).join("")}</div>
-      <div class="how-side">
-        <span class="conn-pill ${live ? "ok" : setUp ? "" : "off"}"><i></i>${live ? "Extension connected" : setUp ? "Extension set up" : "Extension not set up yet"}</span>
-        ${setUp ? `<button class="btn primary lg" id="f-maps">${icon("map")} Open Google Maps</button>`
-          : `<button class="btn primary lg" id="f-setup">${icon("globe")} Set up the extension</button>`}
-      </div>`;
-    const mb = $("#f-maps");
-    if (mb) mb.onclick = () => POST("/api/finder/open-maps").then((r) => { if (r.browser) toast(`Opening Google Maps in ${r.browser}…`, "ok"); }).catch((err) => toast(err.message, "bad"));
-    const sb = $("#f-setup");
-    if (sb) sb.onclick = () => extensionDialog();
-  };
-  drawHow();
 
   let shownHistory = "";
   const drawHistory = (items) => {
     const box = $("#f-history");
     if (!box) return;
     shownHistory = items.map((h) => h.id).join(",");
-    box.innerHTML = items.length ? `<div class="find-history"><div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="small muted" style="font-weight:650">Your searches</span><button class="btn sm ghost" id="fh-clear">${icon("x")} Clear all</button></div><div class="chips">
-      ${items.map((h) => `<span class="chip ${current === `h${h.id}` ? "active" : ""}" data-h="${h.id}">${icon("map")}${esc(h.label)}<span class="muted" style="font-weight:500">· ${ago(h.created_at)}</span><b class="x" data-del="${h.id}" title="Remove">×</b></span>`).join("")}</div></div>` : "";
+    box.innerHTML = items.length ? `<div class="find-history"><div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="small muted" style="font-weight:650">Your earlier lists</span><button class="btn sm ghost" id="fh-clear">${icon("x")} Clear all</button></div><div class="chips">
+      ${items.map((h) => `<span class="chip ${current === `h${h.id}` ? "active" : ""}" data-h="${h.id}">${icon("file")}${esc(h.label)}<span class="muted" style="font-weight:500">· ${ago(h.created_at)}</span><b class="x" data-del="${h.id}" title="Remove">×</b></span>`).join("")}</div></div>` : "";
     $$("[data-h]", box).forEach((c) => c.onclick = (e) => {
       if (e.target.closest("[data-del]")) return;
       location.hash = `#/find/h${c.dataset.h}`;
     });
     const ca = $("#fh-clear", box);
     if (ca) ca.onclick = async () => {
-      if (!(await confirmDialog({ title: "Clear all searches?", text: "This removes the searches and their results from this page. Leads you already added to a list stay in Leads.", ok: "Clear all", danger: true }))) return;
+      if (!(await confirmDialog({ title: "Clear all lists?", text: "This removes your earlier lists and their results from this page. Leads you already added stay in Leads.", ok: "Clear all", danger: true }))) return;
       await DEL("/api/finder/history");
       if (poll) { clearInterval(poll); poll = null; }
       current = null;
@@ -2045,12 +2095,12 @@ async function viewFind(my, jobId) {
   };
 
   /* ---------------- live search + results */
-  let poll = null, current = null, curR = null;
+  let poll = null, current = null;
   const runJob = (job) => {
     if (poll) clearInterval(poll);
     poll = null;
     current = job.id;
-    const R = curR = findResults(job, my, () => { if (poll) { clearInterval(poll); poll = null; } });
+    const R = findResults(job, my, () => { if (poll) { clearInterval(poll); poll = null; } });
     if (job.status !== "running") { R.update(job); return; }
     let busy = false;
     poll = setInterval(async () => {
@@ -2076,24 +2126,6 @@ async function viewFind(my, jobId) {
     try { const j = await GET(`/api/finder/jobs/${jobId}`); if (!stale(my)) runJob(j); }
     catch (err) { toast(err.message, "bad"); }
   }
-
-  // a new search sent from Google Maps shows up here by itself
-  const watch = setInterval(async () => {
-    if (stale(my) || !document.body.contains($("#f-how"))) { clearInterval(watch); return; }
-    try {
-      const m = await GET("/api/finder/meta");
-      if (stale(my)) return;
-      meta = m;
-      drawHow();
-      if (m.history.map((h) => h.id).join(",") !== shownHistory) drawHistory(m.history);
-      if (m.running && m.running !== current && !poll) {
-        const j = await GET(`/api/finder/jobs/${m.running}`);
-        if (stale(my)) return;
-        runJob(j);
-        toast(`${plural(j.found, "business", "businesses")} arrived from Google Maps.`, "ok");
-      }
-    } catch (err) { /* the app is busy for a moment */ }
-  }, 3000);
 }
 
 function findResults(job0, my, stopPolling) {
@@ -2108,12 +2140,12 @@ function findResults(job0, my, stopPolling) {
   let savedBanner = "";
 
   live.innerHTML = `<div class="card find-live">
-      <div class="radar"><i class="ring1"></i><i class="ring2"></i><i class="ring3"></i><div class="sweep"></div><div class="blips"></div><div class="radar-c">${icon("map")}</div></div>
+      <div class="radar"><i class="ring1"></i><i class="ring2"></i><i class="ring3"></i><div class="sweep"></div><div class="radar-c">${icon("search")}</div></div>
       <div class="find-live-info">
-        <div class="find-steps">${["From Google Maps", "Visit websites", "Done"].map((s, i) => `<span class="fstep" data-st="${i}"><b>${i + 1}</b>${s}</span>`).join("")}</div>
+        <div class="find-steps">${["Read your list", "Check websites", "Done"].map((s, i) => `<span class="fstep" data-st="${i}"><b>${i + 1}</b>${s}</span>`).join("")}</div>
         <h3 class="find-msg"></h3>
         <div class="find-counters">
-          <div><span class="lbl">Businesses found</span><b id="fc-found">${FX.num(0, { key: "fc-found" })}</b></div>
+          <div><span class="lbl">Businesses</span><b id="fc-found">${FX.num(0, { key: "fc-found" })}</b></div>
           <div><span class="lbl">Websites checked</span><b><span id="fc-checked">${FX.num(0, { key: "fc-checked" })}</span><small id="fc-of"></small></b></div>
           <div class="em"><span class="lbl">Emails found</span><b id="fc-emails">${FX.num(0, { key: "fc-emails" })}</b></div>
         </div>
@@ -2131,51 +2163,33 @@ function findResults(job0, my, stopPolling) {
     } catch (err) { toast(err.message, "bad"); e.currentTarget.disabled = false; }
   };
 
-  const blips = new Map();
-  const drawBlips = (list, area) => {
-    const box = $(".blips", root);
-    if (!box || !area) return;
-    const w = Math.max(1e-6, area.east - area.west), h = Math.max(1e-6, area.north - area.south);
-    list.forEach((r, i) => {
-      if (r.lat == null || r.lon == null) return;
-      const k = r.key || r.id;
-      let el = blips.get(k);
-      if (!el) {
-        let x = (r.lon - area.west) / w - 0.5, y = (area.north - r.lat) / h - 0.5;
-        const d = Math.hypot(x, y); if (d > 0.46) { x *= 0.46 / d; y *= 0.46 / d; }
-        el = document.createElement("i");
-        el.style.left = `${(x + 0.5) * 100}%`; el.style.top = `${(y + 0.5) * 100}%`;
-        el.style.animationDelay = `${Math.min(i, 60) * 18}ms`;
-        box.appendChild(el); blips.set(k, el);
-      }
-      el.className = r.email ? "mail" : r.website ? "web" : "";
-    });
-  };
-
   const emailCell = (r) => {
     if (r.email) {
       const qd = QUALITY[r.quality] || QUALITY.good;
       const tag = r.existing ? `<span class="pill sm">Already in your leads</span>`
+        : r.email_source === "list" ? `<span class="pill warn sm" title="${esc(r.quality_note)}">Not confirmed</span>`
         : `<span class="pill ${qd[1]} sm" title="${esc(r.quality_note || qd[2])}">${r.quality === "risky" ? "" : "✓ "}${qd[0]}</span>`;
       return `<div class="em-line"><b>${esc(r.email)}</b>${tag}</div>${r.emails && r.emails.length > 1 ? `<div class="cell-sub">+${r.emails.length - 1} more: ${esc(r.emails.slice(1, 3).join(", "))}</div>` : ""}`;
     }
     const [t, cls] = FIND_STATUS[r.status] || [r.status, ""];
     return cls === "busy" ? `<span class="checking"><i class="spin"></i>${t}</span>` : `<span class="muted small">${t}</span>`;
   };
-  const heatLine = (r) => r.heat ? `<div class="heat-line ${r.heat}"><span class="heat ${r.heat}">${r.heat === "hot" ? icon("flame") : ""}${HEAT[r.heat][0]}</span>${esc((r.heat_why || []).join(" · "))}</div>` : "";
-  const rowSig = (r) => [r.status, r.email, r.existing, r.quality, sel.has(r.id), r.heat, (r.heat_why || []).join()].join("|");
+  const noteLine = (r) => r.email && r.quality_note && (r.email_source === "list" || r.quality === "risky") ? `<div class="cell-sub warn-note">${esc(r.quality_note)}</div>`
+    : !r.email && r.listed_email && (r.dropped || []).some((d) => d[0] === r.listed_email)
+      ? `<div class="cell-sub warn-note">Thrown out: ${esc(r.listed_email)}. ${esc((r.dropped.find((d) => d[0] === r.listed_email) || [])[1] || "")}</div>` : "";
+  const rowSig = (r) => [r.status, r.email, r.existing, r.quality, sel.has(r.id), r.email_source, (r.dropped || []).length].join("|");
   const rowHTML = (r) => `<td class="ck"><input type="checkbox" ${r.email ? "" : "disabled"} ${sel.has(r.id) ? "checked" : ""}></td>
-      <td><div class="cell-main">${esc(r.name)}</div><div class="cell-sub">${esc([r.category, r.address].filter(Boolean).join(" · "))}</div>${heatLine(r)}</td>
-      <td class="em-cell">${emailCell(r)}</td>
+      <td><div class="cell-main">${esc(r.name)}</div><div class="cell-sub">${esc([r.first_name, r.category, r.address].filter(Boolean).join(" · "))}</div></td>
+      <td class="em-cell">${emailCell(r)}${noteLine(r)}</td>
       <td class="nowrap small">${esc(r.phone || "")}</td>
       <td class="nowrap">${r.website ? `<a href="#" class="site" data-url="${esc(r.website)}">${esc(hostName(r.website))} ${icon("external")}</a>` : '<span class="muted small">—</span>'}</td>`;
 
-  const visible = (r) => (filter === "all" || (filter === "hot" ? r.heat === "hot" || r.heat === "warm" : r.email)) && (!search || (r.name + " " + r.email + " " + r.address + " " + r.category).toLowerCase().includes(search));
+  const visible = (r) => (filter === "all" || r.email) && (!search || [r.name, r.email, r.address, r.category, r.website].join(" ").toLowerCase().includes(search));
 
   const drawShell = () => {
     res.innerHTML = `<div class="card find-res">
       <div class="card-head find-toolbar"><div><h3 id="fr-title"></h3><p id="fr-sub"></p></div>
-        <div class="row"><div class="seg" id="fr-filter"><button data-f="hot"></button><button data-f="email"></button><button data-f="all"></button></div>
+        <div class="row"><div class="seg" id="fr-filter"><button data-f="email"></button><button data-f="all"></button></div>
           <input type="search" id="fr-search" placeholder="Filter results…" style="width:170px">
           <button class="btn" id="fr-csv">${icon("file")} Download CSV</button>
           <button class="btn ghost" id="fr-remove" title="Remove this search from the page">${icon("x")} Remove</button>
@@ -2220,14 +2234,10 @@ function findResults(job0, my, stopPolling) {
     if (!$(".find-res", res)) drawShell();
     const nEmail = list.filter((r) => r.email).length;
     $("#fr-title").textContent = job.place ? `${job.what} in ${job.place}` : job.what;
-    $("#fr-sub").textContent = `${plural(list.length, "business", "businesses")} · ${plural(nEmail, "email address", "email addresses")} · from Google Maps`;
-    const nHot = list.filter((r) => r.heat === "hot" || r.heat === "warm").length;
-    const scored = list.some((r) => r.heat);
-    if (!scored && filter === "hot") filter = "email";
+    $("#fr-sub").textContent = `${plural(list.length, "business", "businesses")} · ${plural(nEmail, "email address", "email addresses")}`;
     $$("#fr-filter button").forEach((b) => {
       b.classList.toggle("on", b.dataset.f === filter);
-      b.hidden = b.dataset.f === "hot" && !scored;
-      b.textContent = b.dataset.f === "email" ? `With email (${nEmail})` : b.dataset.f === "hot" ? `Hot & warm (${nHot})` : `All (${list.length})`;
+      b.textContent = b.dataset.f === "email" ? `With email (${nEmail})` : `All (${list.length})`;
     });
     const tb = $("tbody", res);
     let shown = 0;
@@ -2255,13 +2265,14 @@ function findResults(job0, my, stopPolling) {
       if (vis) shown++;
     });
     if (job.status !== "running") {
-      const order = list.slice().sort((a, b) => heatRank(a) - heatRank(b) || a.id - b.id);
+      const rank = (r) => !r.email ? 3 : r.email_source === "list" ? 2 : r.quality === "risky" ? 1 : 0;
+      const order = list.slice().sort((a, b) => rank(a) - rank(b) || a.id - b.id);
       const key = order.map((r) => r.id).join(",");
       if (tb.dataset.order !== key) { order.forEach((r) => tb.appendChild(rows.get(r.id))); tb.dataset.order = key; }
     }
     const emp = $("#fr-empty");
     emp.hidden = shown > 0;
-    $("p", emp).textContent = filter === "email" && !search ? (job.status === "running" ? "Email addresses will appear here as they're found…" : "No email addresses found on these websites. Try “All” to see the businesses.") : filter === "hot" && !search ? "No hot or warm leads in this search. Try “All”, or a different area." : "Nothing matches your filter.";
+    $("p", emp).textContent = filter === "email" && !search ? (job.status === "running" ? "Email addresses will appear here as they're found…" : "No email addresses found for these businesses. Try “All” to see why, and the tips above for a better list.") : "Nothing matches your filter.";
     const n = sel.size;
     $("#fr-save-l").textContent = n ? `Add ${plural(n, "lead")} to a list` : "Add to leads";
     $("#fr-save").disabled = !n;
@@ -2269,8 +2280,7 @@ function findResults(job0, my, stopPolling) {
     $("#fr-all").checked = selectable.length > 0 && selectable.every((r) => sel.has(r.id));
     $("#fr-banner").innerHTML = savedBanner;
     bindBanner();
-    $("#fr-foot").innerHTML = "Business details come from Google Maps, emails from each business's own website. Every email is checked: addresses that would bounce are thrown out, <b>Safest</b> and <b>Good</b> ones are ticked for you, <b>Risky</b> ones are left unticked."
-      + (list.some((r) => r.heat) ? " <b>Hot</b> and <b>Warm</b> come from what you sell: their Google reviews and what their website shows. <b>Cold</b> ones are left unticked." : " Pick <b>What do you sell?</b> at the top to see which businesses are hot leads for you.");
+    $("#fr-foot").innerHTML = "Every email is checked, and addresses that would bounce are thrown out. Emails found on the business's own website are <b>Safest</b> or <b>Good</b> and ticked for you. <b>Risky</b> and <b>Not confirmed</b> ones (only in your pasted list, not on their website) are left unticked: tick them yourself only if you're sure.";
   };
 
   const bindBanner = () => {
@@ -2279,12 +2289,8 @@ function findResults(job0, my, stopPolling) {
     if (o) o.onclick = () => { location.hash = `#/leads/${o.dataset.list}`; };
   };
 
-  const update = (j, resort) => {
+  const update = (j) => {
     job = j;
-    if (resort) {
-      touched.clear(); sel.clear();
-      if (j.results.some((r) => r.heat)) { filter = "hot"; filterTouched = true; }
-    }
     const running = j.status === "running";
     const st = { locating: 0, searching: 0, websites: 1, done: 2 }[j.phase] ?? 0;
     $$(".fstep", root).forEach((el) => { const i = +el.dataset.st; el.classList.toggle("done", i < st || (i === 2 && !running && j.status === "done")); el.classList.toggle("on", i === st && running); });
@@ -2293,12 +2299,12 @@ function findResults(job0, my, stopPolling) {
     $(".find-msg", root).textContent = j.status === "error" ? "Couldn't finish this search"
       : running ? j.message
       : j.status === "cancelled" ? "Search stopped"
-      : j.results.length ? `Found ${plural(j.emails, "email address", "email addresses")} from ${plural(j.found, "business", "businesses")}` : j.message || "No businesses found";
-    const risky = j.results.filter((r) => r.email && r.quality === "risky").length;
-    const hotN = j.results.filter((r) => r.heat === "hot").length;
-    if (!running && j.results.length) $("#f-note").dataset.extra = [j.results.some((r) => r.heat) ? `${hotN} hot ${hotN === 1 ? "lead" : "leads"}, at the top.` : "",
-      j.heat && j.heat.hidden_reviews ? "Google Maps hid how many reviews each business has, because that browser isn't signed in to Google. Sign in to Google there and collect again for better hot leads." : "",
-      risky ? `${risky} risky ${risky === 1 ? "one is" : "ones are"} left unticked.` : ""].filter(Boolean).join(" ");
+      : j.results.length ? `Found ${plural(j.emails, "email address", "email addresses")} for ${plural(j.found, "business", "businesses")}` : j.message || "No businesses found";
+    const unsure = j.results.filter((r) => r.email && (r.quality === "risky" || r.email_source === "list")).length;
+    const noSite = j.results.filter((r) => r.status === "no_site").length;
+    if (!running && j.results.length) $("#f-note").dataset.extra = [
+      unsure ? `${unsure} risky or not confirmed ${unsure === 1 ? "one is" : "ones are"} left unticked.` : "",
+      noSite > j.results.length / 3 ? `${noSite} had no website, so their emails couldn't be checked. Ask the AI for businesses with their own website.` : ""].filter(Boolean).join(" ");
     FX.setNum($("#fc-found .num"), j.found || (j.preview || []).length);
     FX.setNum($("#fc-checked .num"), j.checked);
     FX.setNum($("#fc-emails .num"), j.emails);
@@ -2307,13 +2313,12 @@ function findResults(job0, my, stopPolling) {
     $(".find-prog > i", root).style.width = `${pct}%`;
     $("#f-stop").style.display = running ? "" : "none";
     $("#f-note").innerHTML = j.status === "error" ? `<span style="color:var(--bad)">${esc(j.error)}</span>` : esc([j.note, $("#f-note").dataset.extra].filter(Boolean).join(" "));
-    drawBlips(j.results.length ? j.results : (j.preview || []), j.area);
     // auto-tick new emails (unless you changed that row yourself), and switch to "With email" when done
     j.results.forEach((r) => {
       if (touched.has(r.id)) return;
-      if (r.email && !r.existing && r.quality !== "risky" && r.heat !== "cold") sel.add(r.id); else sel.delete(r.id);
+      if (r.email && !r.existing && r.quality !== "risky" && r.email_source !== "list") sel.add(r.id); else sel.delete(r.id);
     });
-    if (!running && !filterTouched && j.results.some((r) => r.email)) filter = j.results.some((r) => r.heat === "hot" || r.heat === "warm") ? "hot" : "email";
+    if (!running && !filterTouched && j.results.some((r) => r.email)) filter = "email";
     paint();
     if (!running) stopPolling();
   };
@@ -2324,9 +2329,9 @@ function findResults(job0, my, stopPolling) {
     const list = sel.size ? chosen() : job.results.filter(visible);
     // text that starts like a formula gets a ' so Excel won't run it; plain phone numbers (+61 2 9332 2531) stay as they are
     const q = (v) => { let t = String(v ?? ""); if (/^[=+\-@\t\r]/.test(t) && !/^[+\-]?[\d\s().\-\/]+$/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
-    const lines = [["Email", "Email check", "Lead", "Why", "Business", "Phone", "Website", "Address", "Category", "Rating", "Reviews", "Other emails"].map(q).join(",")]
-      .concat(list.map((r) => [r.email, r.email ? (QUALITY[r.quality] || QUALITY.good)[0] : "", r.heat ? HEAT[r.heat][0] : "", (r.heat_why || []).join("; "),
-        r.name, r.phone, r.website, r.address, r.category, r.rating, r.reviews, (r.emails || []).slice(1).join(" ")].map(q).join(",")));
+    const lines = [["Email", "Email check", "Business", "Contact name", "Phone", "Website", "Address", "Category", "Other emails"].map(q).join(",")]
+      .concat(list.map((r) => [r.email, !r.email ? "" : r.email_source === "list" ? "Not confirmed" : (QUALITY[r.quality] || QUALITY.good)[0],
+        r.name, r.first_name, r.phone, r.website, r.address, r.category, (r.emails || []).slice(1).join(" ")].map(q).join(",")));
     const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -2348,7 +2353,7 @@ function findResults(job0, my, stopPolling) {
           <input type="text" id="fs-name" value="${esc(def)}" style="margin-top:8px"></div></label>
         ${lists.length ? `<label class="option-card" data-o="old"><input type="radio" name="dest" value="old"><div class="grow"><b>An existing list</b>
           <select id="fs-list" style="margin-top:8px">${lists.map((l) => `<option value="${l.id}">${esc(l.name)} (${l.count})</option>`).join("")}</select></div></label>` : ""}
-        <div class="banner" style="margin:4px 0 0">${icon("info")}<div>These are businesses, so you usually won't have a first name. Start your email with <b>{{first_name|there}}</b> ("Hi there") and use <b>{{company}}</b> for the business name.</div></div></div>`,
+        <div class="banner" style="margin:4px 0 0">${icon("info")}<div>Many businesses won't have a contact name. Start your email with <b>{{first_name|there}}</b> ("Hi there" when there's no name) and use <b>{{company}}</b> for the business name.</div></div></div>`,
       foot: `<button class="btn" data-no>Cancel</button><button class="btn primary" data-yes>${icon("plus")} Add ${plural(picks.length, "lead")}</button>`,
     });
     $$("input[name=dest]", m.el).forEach((r) => r.onchange = () => $$(".option-card", m.el).forEach((c) => c.classList.toggle("on", $("input", c).checked)));
@@ -2372,37 +2377,6 @@ function findResults(job0, my, stopPolling) {
 
   update(job0);
   return { root, update };
-}
-
-async function extensionDialog() {
-  const x = await GET("/api/finder/extension");
-  const m = openModal({ title: "Set up the Google Maps extension", sub: "Collect businesses straight from Google Maps in Chrome or Edge. Campaign Studio then finds their emails. You do this once.", wide: true });
-  const draw = (code) => m.set({
-    body: `<div class="gsteps">
-      <div class="gstep"><span class="n">1</span><div><b>Open the extension folder</b><p>Campaign Studio puts the extension in a folder on this computer.</p>
-        <button class="btn sm" id="x-folder">${icon("folder")} Open extension folder</button></div></div>
-      <div class="gstep"><span class="n">2</span><div><b>Add it to Chrome or Edge</b><p>Go to <b>chrome://extensions</b> (or <b>edge://extensions</b>), turn on <b>Developer mode</b>, click <b>Load unpacked</b> and choose that folder.</p></div></div>
-      <div class="gstep"><span class="n">3</span><div><b>Connect it with this code</b><p>Click the extension's icon in your browser's toolbar. A side panel opens: paste this code there. You only do this once.</p>
-        <div class="row" style="flex-wrap:nowrap"><input type="text" readonly id="x-code" value="${esc(code)}" class="mono" style="flex:1;font-weight:650;letter-spacing:.02em"><button class="btn primary" id="x-copy">${icon("copy")} Copy</button></div></div></div>
-      <div class="gstep"><span class="n">4</span><div><b>Collect</b><p>Sign in to Google in that browser and search Google Maps (e.g. "dentists in Austin"). In the side panel press <b>Collect this search</b>. The businesses arrive in Campaign Studio by themselves and their emails are found.</p></div></div></div>`,
-    foot: `<button class="btn ghost left" id="x-reset" title="Disconnects any browser using the old code">New code</button><button class="btn" data-x-close>Done</button>`,
-  });
-  const bind = () => {
-    $("#x-folder", m.el).onclick = async (e) => { try { await withBusy(e.currentTarget, "Opening…", () => POST("/api/finder/extension/open-folder")); } catch (err) { toast(err.message, "bad"); } };
-    $("#x-copy", m.el).onclick = async () => {
-      const inp = $("#x-code", m.el);
-      try { await navigator.clipboard.writeText(inp.value); } catch (e) { inp.select(); document.execCommand("copy"); }
-      toast("Pairing code copied.", "ok");
-    };
-    $("#x-code", m.el).onclick = (e) => e.target.select();
-    $("[data-x-close]", m.el).onclick = () => m.close();
-    $("#x-reset", m.el).onclick = async () => {
-      if (!(await confirmDialog({ title: "Make a new pairing code?", text: "Any browser connected with the old code stops working until you paste the new one.", ok: "New code" }))) return;
-      const n = await POST("/api/finder/extension/reset");
-      draw(n.code); bind(); toast("New pairing code made.", "ok");
-    };
-  };
-  draw(x.code); bind();
 }
 
 /* ================================================================ HELP */

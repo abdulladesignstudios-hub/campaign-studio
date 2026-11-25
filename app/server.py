@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import db
 import engine
 import finder
-import heat
+import paste
 import insights
 import mailer
 import secure
@@ -453,6 +453,16 @@ def parse_csv(text):
     text = (text or "").lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
     if not text.strip():
         raise ApiError("The file looks empty.")
+    # a table copied from an AI chat (| Name | Email |): keep just the table, as plain columns
+    piped = [ln for ln in text.split("\n") if ln.count("|") >= 2]
+    if len(piped) >= 2 and len(piped) >= len([ln for ln in text.split("\n") if ln.strip()]) // 2:
+        rows = []
+        for ln in piped:
+            if re.match(r"^\s*\|?\s*:?-{2,}", ln):
+                continue
+            cells = [paste._clean(c) for c in paste._split_table_line(ln)]
+            rows.append("\t".join(c.replace("\t", " ") for c in cells))
+        text = "\n".join(rows)
     sample = text[:20000]
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
@@ -941,28 +951,6 @@ def api_activity(req):
                                        as_int(req.query.get("campaign"), 0, 0) or None)}
 
 
-def _browser_exe(name):
-    pf, pf86, local = os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", ""), os.environ.get("LOCALAPPDATA", "")
-    paths = {"chrome": [os.path.join(b, "Google", "Chrome", "Application", "chrome.exe") for b in (pf, pf86, local)],
-             "edge": [os.path.join(b, "Microsoft", "Edge", "Application", "msedge.exe") for b in (pf86, pf, local)]}
-    return next((p for p in paths.get(name, []) if p and os.path.exists(p)), None)
-
-
-@route("POST", "/api/finder/open-maps")
-def api_finder_open_maps(req):
-    """Open Google Maps in the browser that has the extension (not just the default browser)."""
-    import subprocess
-    url = "https://www.google.com/maps"
-    name = db.get_setting("ext_browser") or ""
-    exe = _browser_exe(name) or (None if name else _browser_exe("chrome"))
-    if exe:
-        subprocess.Popen([exe, url], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0), close_fds=True)
-        return {"browser": "Microsoft Edge" if exe.lower().endswith("msedge.exe") else "Google Chrome"}
-    import webbrowser
-    webbrowser.open(url)
-    return {"browser": ""}
-
-
 @route("POST", "/api/open-url")
 def api_open_url(req):
     url = (req.get("url") or "").strip()
@@ -987,29 +975,25 @@ def _finder_job(jid):
     return finder.snapshot(j)
 
 
-EXT_SEEN = {"at": 0.0}  # when the browser extension last talked to us (it checks in every 30 s while its panel is open)
-
-
 @route("GET", "/api/finder/meta")
 def api_finder_meta(req):
     running = [finder.snapshot(j)["id"] for j in finder.JOBS.values() if j["status"] == "running"]
-    return {"history": finder.history(), "running": running[-1] if running else None,
-            "sell": finder.current_sell(), "sells": heat.SELLS,
-            "ext_seen": EXT_SEEN["at"], "now": time.time()}
+    return {"history": finder.history(), "running": running[-1] if running else None, "now": time.time()}
 
 
-def _set_sell(v):
-    v = str(v or "")
-    if v not in heat.SELL_KEYS:
-        raise ApiError("Pick what you sell from the list.")
-    db.set_setting("sell", v)
-    return {"sell": v}
-
-
-@route("POST", "/api/finder/sell")
-def api_finder_sell(req):
-    """What you sell: decides which businesses are marked hot."""
-    return _set_sell(req.get("sell"))
+@route("POST", "/api/finder/paste")
+def api_finder_paste(req):
+    """A list of businesses pasted from an AI chat, a spreadsheet or anywhere: find and check their emails."""
+    text = str(req.get("text") or "")
+    if not text.strip():
+        raise ApiError("Paste your list of businesses first.")
+    if len(text) > 2_000_000:
+        raise ApiError("That's too much text at once. Paste up to about 1,000 businesses at a time.")
+    try:
+        job = finder.start_list(req.get("label"), text)
+    except finder.FinderError as e:
+        raise ApiError(str(e)) from None
+    return finder.snapshot(job)
 
 
 @route("GET", r"/api/finder/jobs/([0-9a-fh]+)")
@@ -1065,83 +1049,12 @@ def api_finder_save(req):
         raise ApiError("Tick at least one business that has an email address.")
     buf = io.StringIO()
     w = csv.writer(buf)
-    extra = any(r.get("rating") or r.get("maps_url") for r in rows)
-    heat.apply(rows, finder.current_sell())
-    hot = any(r.get("heat") for r in rows)
-    w.writerow(["Email", "Company", "Website", "Phone", "Address", "Category"] + (["Rating", "Reviews", "Maps link"] if extra else [])
-               + (["Lead", "Why"] if hot else []))
+    w.writerow(["Email", "Company", "First name", "Website", "Phone", "Address", "Category"])
     for r in rows:
-        w.writerow([r["email"], r["name"], r.get("website", ""), r.get("phone", ""), r.get("address", ""), r.get("category", "")] +
-                   ([r.get("rating", ""), r.get("reviews", ""), r.get("maps_url", "")] if extra else []) +
-                   ([(r.get("heat") or "").capitalize(), "; ".join(r.get("heat_why") or [])] if hot else []))
-    return api_leads_import(Req({"text": buf.getvalue(), "mapping": {"email": 0, "company": 1},
+        w.writerow([r["email"], r["name"], r.get("first_name", ""), r.get("website", ""), r.get("phone", ""),
+                    r.get("address", ""), r.get("category", "")])
+    return api_leads_import(Req({"text": buf.getvalue(), "mapping": {"email": 0, "company": 1, "first_name": 2},
                                  "list_id": req.get("list_id"), "new_list_name": req.get("new_list_name")}, {}))
-
-
-# ======================================================================= browser extension (Google Maps collector)
-
-def ext_key():
-    k = db.get_setting("ext_key", "")
-    if not k:
-        k = secrets.token_hex(10)
-        db.set_setting("ext_key", k)
-    return k
-
-
-def ext_key_ok(given):
-    return bool(given) and secrets.compare_digest(str(given), ext_key())
-
-
-def _port():
-    return SERVER.server_address[1] if SERVER else 8765
-
-
-@route("GET", "/api/finder/extension")
-def api_finder_extension(req):
-    return {"code": "CS-%d-%s" % (_port(), ext_key()), "folder": extension_folder(create=False)}
-
-
-@route("POST", "/api/finder/extension/reset")
-def api_finder_extension_reset(req):
-    db.set_setting("ext_key", secrets.token_hex(10))
-    return api_finder_extension(req)
-
-
-def extension_source():
-    here = os.path.dirname(os.path.abspath(__file__))
-    for cand in (os.path.join(here, "extension"), os.path.join(here, "..", "extension")):
-        if os.path.isfile(os.path.join(cand, "manifest.json")):
-            return os.path.normpath(cand)
-    return None
-
-
-def extension_folder(create=True):
-    """A stable copy of the extension next to the user's data, so Chrome can load it from a normal folder."""
-    dest = os.path.join(os.path.dirname(os.path.abspath(db.DATA_DIR)), "Maps Extension")
-    if not create:
-        return dest
-    src = extension_source()
-    if not src:
-        raise ApiError("The extension files are missing from this copy of Campaign Studio.")
-    import shutil
-    os.makedirs(dest, exist_ok=True)
-    wanted = set()
-    for base, _dirs, files in os.walk(src):
-        rel = os.path.relpath(base, src)
-        os.makedirs(os.path.join(dest, rel), exist_ok=True)
-        for f in files:
-            wanted.add(os.path.normcase(os.path.normpath(os.path.join(rel, f))))
-            shutil.copy2(os.path.join(base, f), os.path.join(dest, rel, f))
-    # remove files an older version had (e.g. the old popup), so the folder matches this version exactly
-    for base, _dirs, files in os.walk(dest):
-        for f in files:
-            rel = os.path.normcase(os.path.normpath(os.path.relpath(os.path.join(base, f), dest)))
-            if rel not in wanted:
-                try:
-                    os.remove(os.path.join(base, f))
-                except OSError:
-                    pass
-    return dest
 
 
 @route("POST", "/api/restart")
@@ -1172,63 +1085,6 @@ def api_restart(req):
     # not a daemon thread: stopping the server ends the main loop, and Python must wait for this to start the new copy
     threading.Thread(target=go, daemon=False).start()
     return {"ok": True}
-
-
-@route("POST", "/api/finder/extension/open-folder")
-def api_finder_extension_open(req):
-    folder = extension_folder()
-    os.startfile(folder)  # noqa: S606  (opens Windows Explorer)
-    return {"folder": folder}
-
-
-@route("GET", "/api/ext/hello")
-def api_ext_hello(req):
-    EXT_SEEN["at"] = time.time()
-    b = req.query.get("browser")
-    if b in ("chrome", "edge") and db.get_setting("ext_browser") != b:
-        db.set_setting("ext_browser", b)
-    return {"app": "campaign-studio", "version": version.VERSION, "port": _port(), "sell": finder.current_sell(), "sells": heat.SELLS}
-
-
-@route("POST", "/api/ext/sell")
-def api_ext_sell(req):
-    EXT_SEEN["at"] = time.time()
-    return _set_sell(req.get("sell"))
-
-
-@route("GET", r"/api/ext/jobs/([0-9a-f]+)")
-def api_ext_job(req, jid):
-    """How the email search for a batch the extension sent is going (shown in the extension's side panel)."""
-    j = finder.JOBS.get(jid)
-    if not j:
-        raise ApiError("Campaign Studio was restarted, so this search's progress is gone. Its results are under Find leads.", 404)
-    EXT_SEEN["at"] = time.time()
-    out = {k: j[k] for k in ("id", "status", "what", "found", "with_site", "checked", "emails")}
-    res = j.get("results") or []
-    out["safe"] = sum(1 for r in res if r.get("email") and r.get("quality") in ("best", "good"))
-    out["risky"] = sum(1 for r in res if r.get("email") and r.get("quality") == "risky")
-    out["closed"] = sum(1 for r in res if r.get("status") == "closed")
-    out["dropped"] = sum(len(r.get("dropped") or []) for r in res)
-    out["sell"] = finder.current_sell()
-    h = heat.apply(res, out["sell"])
-    # hot and warm leads you can actually email
-    out["hot"] = sum(1 for r in res if r.get("heat") == "hot" and r.get("email"))
-    out["warm"] = sum(1 for r in res if r.get("heat") == "warm" and r.get("email"))
-    out["hot_all"] = h["hot"]
-    out["hidden_reviews"] = h["hidden_reviews"]
-    return out
-
-
-@route("POST", "/api/ext/places")
-def api_ext_places(req):
-    places = req.get("places")
-    if not isinstance(places, list) or not places:
-        raise ApiError("No businesses were sent.")
-    try:
-        job = finder.start_places(req.get("label"), places)
-    except finder.FinderError as e:
-        raise ApiError(str(e)) from None
-    return {"job_id": job["id"], "count": job["limit"], "url": "http://127.0.0.1:%d/#/find/%s" % (_port(), job["id"])}
 
 
 # ======================================================================= inbox
@@ -1363,10 +1219,7 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if 0 < length <= 60 * 1024 * 1024 else b""
         if path.startswith("/api/"):
-            if path.startswith("/api/ext/"):
-                if not ext_key_ok(self.headers.get("X-Ext-Key")):
-                    return self._json({"error": "Not paired. Copy the pairing code from Campaign Studio (Find leads → Extension setup)."}, 401)
-            elif path != "/api/ping" and self.headers.get("X-App-Token") != TOKEN:
+            if path != "/api/ping" and self.headers.get("X-App-Token") != TOKEN:
                 return self._json({"error": "Please close this window and open Campaign Studio again."}, 403)
             try:
                 body = json.loads(raw.decode("utf-8")) if raw else {}
@@ -1419,10 +1272,4 @@ def make_server(port):
     mimetypes.add_type("application/javascript", ".js")
     mimetypes.add_type("text/css", ".css")
     SERVER = Server(("127.0.0.1", port), Handler)
-    # after an update, refresh the extension folder Chrome loads from (the user then clicks reload in chrome://extensions)
-    try:
-        if os.path.isdir(extension_folder(create=False)):
-            extension_folder()
-    except Exception:  # noqa: BLE001
-        log.exception("couldn't refresh the extension folder")
     return SERVER

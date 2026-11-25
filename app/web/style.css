@@ -644,26 +644,6 @@ details { padding: 6px 0; }
 
 /* ================================================================ find leads */
 .pill.sm { height: 20px; padding: 0 8px; font-size: 11px; }
-.find-hero { padding: 20px 22px 16px; margin-bottom: 18px; position: relative; overflow: clip; border: 1px solid transparent;
-  background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--grad) border-box; box-shadow: var(--shadow-hover); }
-.find-hero::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(210px circle at calc(100% - 168px) -40px, rgba(255, 122, 40, .13), transparent); pointer-events: none; }
-.find-how { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; padding: 20px 24px; }
-.how-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; position: relative; }
-.how-step { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
-.how-step .n { width: 32px; height: 32px; border-radius: 11px; background: var(--grad); color: #fff; display: grid; place-items: center; font-weight: 750; flex: none; box-shadow: var(--glow); }
-.how-step .n svg { width: 16px; height: 16px; stroke-width: 3; }
-.how-step.done .n { background: var(--ok); box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--ok) 80%, transparent); }
-.how-step b { display: block; font-size: 14.5px; letter-spacing: -.01em; }
-.how-step p { margin: 3px 0 0; color: var(--text-2); font-size: 13px; line-height: 1.45; }
-.how-side { display: flex; flex-direction: column; align-items: stretch; gap: 10px; position: relative; min-width: 220px; }
-.how-side .btn.lg { height: 46px; }
-.conn-pill { align-self: center; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px; border-radius: 99px; font-size: 12.5px; font-weight: 650; color: var(--text-2); background: var(--surface-2); border: 1px solid var(--border); }
-.conn-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-.conn-pill.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
-.conn-pill.ok i { background: var(--ok); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); animation: pulse 1.8s infinite; }
-.conn-pill.off i { background: #f59e0b; }
-@media (max-width: 1100px) { .find-how { grid-template-columns: 1fr; } .how-side { min-width: 0; flex-direction: row; justify-content: space-between; align-items: center; } .how-side .conn-pill { align-self: auto; } }
-@media (max-width: 760px) { .how-steps { grid-template-columns: 1fr; } }
 .find-live { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 26px; align-items: center; padding: 22px 26px; margin-bottom: 18px; animation: rise .5s var(--out); }
 .radar { position: relative; width: 220px; height: 220px; border-radius: 50%; overflow: hidden; isolation: isolate;
   background: radial-gradient(circle, color-mix(in srgb, var(--primary) 16%, var(--surface)) 0%, color-mix(in srgb, var(--primary) 7%, var(--surface)) 55%, var(--surface-2) 100%);
@@ -676,11 +656,6 @@ details { padding: 6px 0; }
 .radar-c { position: absolute; inset: 0; margin: auto; width: 38px; height: 38px; border-radius: 12px; background: var(--grad); color: #fff; display: grid; place-items: center; box-shadow: var(--glow); z-index: 3; }
 .radar-c svg { width: 19px; height: 19px; }
 .find-live.running .radar-c::after { content: ""; position: absolute; inset: 0; border-radius: 12px; animation: pulse 1.6s infinite; box-shadow: 0 0 0 0 rgba(232, 64, 28, .6); }
-.blips { position: absolute; inset: 0; z-index: 2; }
-.blips i { position: absolute; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: color-mix(in srgb, var(--muted) 80%, var(--text)); opacity: .75; animation: blip .5s var(--spring) both; transition: background .3s, box-shadow .3s, transform .3s var(--spring), opacity .3s; }
-.blips i.web { background: var(--primary); opacity: .9; }
-.blips i.mail { background: var(--ok-2); opacity: 1; transform: scale(1.35); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok-2) 25%, transparent), 0 0 10px var(--ok-2); }
-@keyframes blip { from { transform: scale(0); opacity: 0; } 60% { transform: scale(1.8); } }
 
 .find-steps { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
 .fstep { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px 0 4px; border-radius: 99px; font-size: 12.5px; font-weight: 600; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); transition: all .3s var(--out); }
@@ -721,11 +696,6 @@ a.site svg { width: 12px; height: 12px; opacity: .6; }
 .find-history .chip .x { margin-left: 2px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; color: var(--muted); }
 .find-history .chip .x:hover { background: var(--bad-soft); color: var(--bad); }
 .find-history .chip svg { width: 13px; height: 13px; }
-.gsteps { display: flex; flex-direction: column; gap: 16px; }
-.gstep { display: flex; gap: 14px; align-items: flex-start; }
-.gstep .n { width: 30px; height: 30px; border-radius: 10px; background: var(--grad); color: #fff; display: grid; place-items: center; font-weight: 700; flex: none; box-shadow: var(--glow); }
-.gstep > div { flex: 1; min-width: 0; }
-.gstep p { margin: 3px 0 8px; color: var(--text-2); font-size: 13.5px; }
 @media (max-width: 1000px) {
   .find-live { grid-template-columns: 1fr; justify-items: center; }
   .find-live-info { width: 100%; }
@@ -739,18 +709,6 @@ a.site svg { width: 12px; height: 12px; opacity: .6; }
 .home-pick .cs-btn { width: auto; min-width: 200px; max-width: 360px; height: 36px; }
 .toggle.small { font-size: 13px; color: var(--text-2); }
 
-/* ---------- hot leads: "What do you sell?" and the hot / warm / cold labels */
-.sell-pick { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 4px 0 12px; border-radius: 99px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-sm); }
-.sell-pick > span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; color: var(--text-2); white-space: nowrap; }
-.sell-pick > span svg { width: 15px; height: 15px; color: var(--primary); }
-.sell-pick .cs-btn { height: 30px; border: 0; background: var(--surface-2); border-radius: 99px; padding: 0 28px 0 12px; font-weight: 600; max-width: 290px; }
-.heat-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 5px; font-size: 12px; color: var(--text-2); line-height: 1.35; }
-.heat-line.cold { color: var(--muted); }
-.heat { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 8px; border-radius: 99px; font-size: 11.5px; font-weight: 750; letter-spacing: .01em; }
-.heat svg { width: 12px; height: 12px; }
-.heat.hot { background: var(--grad); color: #fff; box-shadow: 0 2px 8px -3px rgba(232, 64, 28, .6); }
-.heat.warm { background: var(--primary-soft); color: var(--primary); }
-.heat.cold { background: var(--surface-3); color: var(--muted); }
 
 /* ---------- dropdowns in the app's own style (cselect.js swaps every <select> for these) */
 .cs-native { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0 0 0 0) !important; border: 0 !important; opacity: 0 !important; pointer-events: none !important; }
@@ -781,3 +739,32 @@ input[type=time]::-webkit-calendar-picker-indicator:hover { opacity: .9; }
 /* Settings: same left edge as every other page, at a comfortable reading width */
 .settings-page { max-width: 860px; margin: 0; }
 textarea:disabled, input:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ---------- Find leads: ask an AI, paste the answer */
+.ai-start { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); margin-bottom: 14px; overflow: hidden; }
+.ai-step { display: flex; gap: 14px; align-items: flex-start; padding: 22px 24px; min-width: 0; }
+.ai-step + .ai-step { border-left: 1px solid var(--border); }
+.ai-step > .n { width: 32px; height: 32px; border-radius: 11px; background: var(--grad); color: #fff; display: grid; place-items: center; font-weight: 750; flex: none; box-shadow: var(--glow); }
+.ai-step b { display: block; font-size: 15px; letter-spacing: -.01em; }
+.ai-step > .grow > p { margin: 3px 0 14px; color: var(--text-2); font-size: 13.5px; line-height: 1.45; }
+.ai-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 96px; gap: 10px; margin-bottom: 12px; }
+.ai-fields label > span { display: block; font-size: 12.5px; font-weight: 650; color: var(--text-2); margin-bottom: 5px; }
+.ai-fields input, .ai-fields .cs-btn { width: 100%; }
+.ai-prompt { margin: 0 0 12px; padding: 12px 14px; max-height: 148px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font: 12.5px/1.5 var(--font); color: var(--text-2); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ai-step .row { flex-wrap: wrap; gap: 8px; }
+#ai-paste { width: 100%; min-height: 214px; margin-bottom: 12px; resize: vertical; }
+.ai-tips { margin-bottom: 18px; padding: 0; }
+.ai-tips > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 14px 20px; font-weight: 500; color: var(--text-2); }
+.ai-tips > summary::-webkit-details-marker { display: none; }
+.ai-tips > summary b { color: var(--text); }
+.ai-tips > summary > svg:first-child { width: 18px; height: 18px; color: var(--primary); flex: none; }
+.ai-tips > summary > span { flex: 1; }
+.ai-tips > summary > svg:last-child { width: 16px; height: 16px; color: var(--muted); transition: transform .2s var(--out); }
+.ai-tips[open] > summary > svg:last-child { transform: rotate(180deg); }
+.ai-tip-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; padding: 4px 20px 20px 48px; }
+.ai-tip b { font-size: 13.5px; }
+.ai-tip p { margin: 3px 0 0; color: var(--text-2); font-size: 13px; line-height: 1.5; }
+.warn-note { color: var(--warn); margin-top: 4px; white-space: normal; max-width: 340px; }
+@media (max-width: 1100px) { .ai-start { grid-template-columns: 1fr; } .ai-step + .ai-step { border-left: 0; border-top: 1px solid var(--border); } }
+@media (max-width: 760px) { .ai-fields { grid-template-columns: 1fr 1fr; } .ai-fields .ai-count { grid-column: 1 / -1; } .ai-tip-grid { grid-template-columns: 1fr; padding-left: 20px; } }

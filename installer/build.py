@@ -67,7 +67,6 @@ def main():
     pyinstaller("--windowed", "--name", "CampaignStudio", "--icon", ico, "--version-file", vf,
                 "--paths", APP, "--distpath", dist,
                 "--add-data", "%s;web" % os.path.join(APP, "web"),
-                "--add-data", "%s;extension" % os.path.join(ROOT, "extension"),
                 "--add-data", "%s;." % ico,
                 "--hidden-import", "tkinter", "--hidden-import", "tkinter.messagebox",
                 "--exclude-module", "PyInstaller",
@@ -91,15 +90,6 @@ def main():
                 "--add-data", "%s;." % payload, "--add-data", "%s;." % png,
                 os.path.join(ROOT, "installer", "setup_app.py"))
     out = os.path.join(RELEASE, setup_name + ".exe")
-    # the browser extension as a zip too, for anyone who wants it separately
-    ext_zip = os.path.join(RELEASE, "Campaign Studio Maps Extension.zip")
-    with zipfile.ZipFile(ext_zip, "w", zipfile.ZIP_DEFLATED) as z:
-        src = os.path.join(ROOT, "extension")
-        for base, _, files in os.walk(src):
-            for fn in files:
-                full = os.path.join(base, fn)
-                z.write(full, os.path.join("Campaign Studio Maps Extension", os.path.relpath(full, src)))
-    print("Extension zip: %s" % ext_zip)
     print("\nDone: %s (%.1f MB)" % (out, os.path.getsize(out) / 1e6))
 
 
