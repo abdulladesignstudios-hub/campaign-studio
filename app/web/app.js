@@ -1962,7 +1962,7 @@ const QUALITY = {
 const hostName = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return u || ""; } };
 
 /* what to ask an AI chat for, so its answer is easy to paste and as honest as possible */
-const aiPrompt = (what, where, n) => `Find ${n} real ${what || "[type of business]"} in ${where || "[town or city]"}. Search the web, and only include businesses that are open now and have their own website.
+const aiPrompt = (q) => `Find 50 real ${q || "[type of business] in [town or city]"}. Search the web, and only include businesses that are open now and have their own website.
 
 Give me a table with these columns: Business name | Website | Email | Phone | Contact name
 
@@ -1993,70 +1993,79 @@ async function viewFind(my, jobId) {
 
   const saved = (() => { try { return JSON.parse(localStorage.getItem("cs-ai") || "{}"); } catch (e) { return {}; } })();
   view.innerHTML = `<div class="page find">
-    <div class="page-head"><div><h2>Find leads</h2><p>Ask an AI chat like Gemini for a list of businesses, paste its answer here, and Campaign Studio finds and checks each one's real email address.</p></div></div>
-    <div class="card ai-start">
-      <div class="ai-step">
-        <span class="n">1</span>
+    <div class="page-head"><div><h2>Find leads</h2><p>Get a list of businesses from an AI chat, paste it here, and Campaign Studio finds their real email addresses.</p></div></div>
+    <div class="card find-ask">
+      <div class="fa-step">
+        <span class="fa-n">1</span>
         <div class="grow">
-          <b>Ask an AI for businesses</b>
-          <p>Fill in the boxes, copy the request, and paste it into Gemini, ChatGPT or any AI chat.</p>
-          <div class="ai-fields">
-            <label><span>What kind of business?</span><input type="text" id="ai-what" placeholder="e.g. dentists" value="${esc(saved.what || "")}"></label>
-            <label><span>Where?</span><input type="text" id="ai-where" placeholder="e.g. Austin, Texas" value="${esc(saved.where || "")}"></label>
-            <label class="ai-count"><span>How many?</span><select id="ai-n">${[25, 50, 100].map((n) => `<option ${n === (saved.n || 50) ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+          <label for="ai-q"><b>What are you looking for?</b></label>
+          <div class="fa-row">
+            <input type="text" id="ai-q" placeholder="e.g. dentists in Austin, Texas" value="${esc(saved.q || "")}" autocomplete="off">
+            <button class="btn primary" id="ai-gemini">${icon("copy")} Copy request &amp; open Gemini</button>
           </div>
-          <pre class="ai-prompt" id="ai-prompt"></pre>
-          <div class="row"><button class="btn primary" id="ai-copy">${icon("copy")} Copy request</button>
-            <button class="btn" data-open="https://gemini.google.com/app">Open Gemini ${icon("external")}</button>
-            <button class="btn ghost" data-open="https://chatgpt.com/">Open ChatGPT ${icon("external")}</button></div>
+          <p class="fa-hint">Paste the request into Gemini and send it. <a href="#" id="ai-chatgpt">Use ChatGPT instead</a> · <a href="#" id="ai-see">See the request</a></p>
+          <pre class="ai-prompt" id="ai-prompt" hidden></pre>
         </div>
       </div>
-      <div class="ai-step">
-        <span class="n">2</span>
+      <div class="fa-step">
+        <span class="fa-n">2</span>
         <div class="grow">
-          <b>Paste the answer here</b>
-          <p>Tables, numbered lists or rows from a spreadsheet all work. Campaign Studio picks out each business's name, website and email.</p>
-          <textarea id="ai-paste" placeholder="Paste the AI's answer here, or any list of businesses with their websites…"></textarea>
-          <div class="row"><button class="btn primary lg" id="ai-go">${icon("search")} Find their emails</button><span class="small muted">Takes about a minute for 50 businesses.</span></div>
+          <label for="ai-paste"><b>Paste the answer</b></label>
+          <textarea id="ai-paste" placeholder="Copy Gemini's whole answer and paste it here. Any list of businesses with their websites works too."></textarea>
+          <div class="fa-row end">
+            <a href="#" class="fa-tips" id="ai-tips">${icon("info")} AI lists aren't perfect. How to get good results</a>
+            <button class="btn primary" id="ai-go" disabled>${icon("search")} Find emails</button>
+          </div>
         </div>
       </div>
     </div>
-    <details class="card ai-tips" id="ai-tips"><summary>${icon("info")}<span><b>AI lists aren't perfect.</b> How to get good results</span>${icon("chevronDown")}</summary>
-      <div class="ai-tip-grid">${AI_TIPS.map(([t, d]) => `<div class="ai-tip"><b>${t}</b><p>${d}</p></div>`).join("")}</div></details>
     <div id="f-live"></div>
     <div id="f-results"></div>
     <div id="f-history"></div>
   </div>`;
 
+  const query = () => $("#ai-q").value.trim().replace(/\s+/g, " ");
   const drawPrompt = () => {
-    const what = $("#ai-what").value.trim(), where = $("#ai-where").value.trim(), n = +$("#ai-n").value;
-    $("#ai-prompt").textContent = aiPrompt(what, where, n);
-    try { localStorage.setItem("cs-ai", JSON.stringify({ what, where, n })); } catch (e) { /* private window */ }
+    $("#ai-prompt").textContent = aiPrompt(query());
+    try { localStorage.setItem("cs-ai", JSON.stringify({ q: query() })); } catch (e) { /* private window */ }
   };
   drawPrompt();
-  ["#ai-what", "#ai-where"].forEach((s) => $(s).addEventListener("input", drawPrompt));
-  $("#ai-n").addEventListener("change", drawPrompt);
-  $("#ai-copy").onclick = async () => {
-    if (!$("#ai-what").value.trim() || !$("#ai-where").value.trim()) {
-      toast("Fill in what kind of business and where first.", "bad");
-      (!$("#ai-what").value.trim() ? $("#ai-what") : $("#ai-where")).focus();
-      return;
-    }
-    const text = $("#ai-prompt").textContent;
+  $("#ai-q").addEventListener("input", drawPrompt);
+  const copyAndOpen = async (url) => {
+    if (!query()) { toast("Type what you're looking for first, e.g. dentists in Austin, Texas.", "bad"); $("#ai-q").focus(); return; }
+    const text = aiPrompt(query());
     try { await navigator.clipboard.writeText(text); } catch (e) {
       const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
     }
-    toast("Copied. Paste it into your AI chat.", "ok");
+    POST("/api/open-url", { url }).catch((err) => toast(err.message, "bad"));
+    toast("Request copied. Paste it into the chat (Ctrl+V) and send.", "ok");
   };
-  $$("[data-open]").forEach((b) => b.onclick = () => POST("/api/open-url", { url: b.dataset.open }).catch((err) => toast(err.message, "bad")));
+  $("#ai-gemini").onclick = () => copyAndOpen("https://gemini.google.com/app");
+  $("#ai-q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); copyAndOpen("https://gemini.google.com/app"); } });
+  $("#ai-chatgpt").onclick = (e) => { e.preventDefault(); copyAndOpen("https://chatgpt.com/"); };
+  $("#ai-see").onclick = (e) => {
+    e.preventDefault();
+    const p = $("#ai-prompt");
+    p.hidden = !p.hidden;
+    e.currentTarget.textContent = p.hidden ? "See the request" : "Hide the request";
+  };
+  $("#ai-tips").onclick = (e) => {
+    e.preventDefault();
+    const m = openModal({ title: "Getting good results from AI lists", sub: "AI lists aren't perfect. Here's how to get the most real emails and the fewest bounces.", wide: true,
+      body: `<div class="ai-tip-grid">${AI_TIPS.map(([t, d]) => `<div class="ai-tip"><b>${t}</b><p>${d}</p></div>`).join("")}</div>`,
+      foot: `<button class="btn primary" data-ok>Got it</button>` });
+    $("[data-ok]", m.el).onclick = () => m.close();
+  };
+  const pasteBox = $("#ai-paste");
+  pasteBox.addEventListener("input", () => { $("#ai-go").disabled = !pasteBox.value.trim(); });
   $("#ai-go").onclick = async (e) => {
-    const text = $("#ai-paste").value;
-    if (!text.trim()) { toast("Paste your list of businesses first.", "bad"); $("#ai-paste").focus(); return; }
-    const what = $("#ai-what").value.trim(), where = $("#ai-where").value.trim();
+    const text = pasteBox.value;
+    if (!text.trim()) return;
     try {
-      const j = await withBusy(e.currentTarget, "Reading your list…", () => POST("/api/finder/paste", { text, label: what && where ? `${what} in ${where}` : "" }));
+      const j = await withBusy(e.currentTarget, "Reading your list…", () => POST("/api/finder/paste", { text, label: query() }));
       if (stale(my)) return;
-      $("#ai-paste").value = "";
+      pasteBox.value = "";
+      $("#ai-go").disabled = true;
       history.replaceState(null, "", `#/find/${j.id}`);
       runJob(j);
       $("#f-live").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2139,22 +2148,15 @@ function findResults(job0, my, stopPolling) {
   let job = job0;
   let savedBanner = "";
 
-  live.innerHTML = `<div class="card find-live">
-      <div class="radar"><i class="ring1"></i><i class="ring2"></i><i class="ring3"></i><div class="sweep"></div><div class="radar-c">${icon("search")}</div></div>
-      <div class="find-live-info">
-        <div class="find-steps">${["Read your list", "Check websites", "Done"].map((s, i) => `<span class="fstep" data-st="${i}"><b>${i + 1}</b>${s}</span>`).join("")}</div>
-        <h3 class="find-msg"></h3>
-        <div class="find-counters">
-          <div><span class="lbl">Businesses</span><b id="fc-found">${FX.num(0, { key: "fc-found" })}</b></div>
-          <div><span class="lbl">Websites checked</span><b><span id="fc-checked">${FX.num(0, { key: "fc-checked" })}</span><small id="fc-of"></small></b></div>
-          <div class="em"><span class="lbl">Emails found</span><b id="fc-emails">${FX.num(0, { key: "fc-emails" })}</b></div>
-        </div>
-        <div class="progress find-prog"><i style="width:2%"></i></div>
-        <div class="row" style="margin-top:12px"><button class="btn sm" id="f-stop">${icon("x")} Stop</button><span class="small muted" id="f-note"></span></div>
-      </div></div>`;
+  live.innerHTML = `<div class="card find-status">
+      <div class="fs-top">
+        <span class="fs-ic"><i class="spin"></i>${icon("check")}</span>
+        <div class="grow"><b class="find-msg"></b><div class="small muted" id="f-note"></div></div>
+        <button class="btn sm ghost" id="f-stop">${icon("x")} Stop</button>
+      </div>
+      <div class="progress find-prog"><i style="width:3%"></i></div></div>`;
   res.innerHTML = "";
   const root = live.firstElementChild;
-  ["fc-found", "fc-checked", "fc-emails"].forEach((k) => FX.setNum($(`#${k} .num`) || $(`#${k}`), 0));
   $("#f-stop").onclick = async (e) => {
     e.currentTarget.disabled = true;
     try {
@@ -2292,24 +2294,19 @@ function findResults(job0, my, stopPolling) {
   const update = (j) => {
     job = j;
     const running = j.status === "running";
-    const st = { locating: 0, searching: 0, websites: 1, done: 2 }[j.phase] ?? 0;
-    $$(".fstep", root).forEach((el) => { const i = +el.dataset.st; el.classList.toggle("done", i < st || (i === 2 && !running && j.status === "done")); el.classList.toggle("on", i === st && running); });
     root.classList.toggle("running", running);
     root.classList.toggle("finished", !running);
-    $(".find-msg", root).textContent = j.status === "error" ? "Couldn't finish this search"
-      : running ? j.message
-      : j.status === "cancelled" ? "Search stopped"
+    root.classList.toggle("failed", j.status === "error");
+    $(".find-msg", root).textContent = j.status === "error" ? "Couldn't finish this list"
+      : running ? (j.with_site ? `Checking websites… ${FX.fmt(j.checked)} of ${FX.fmt(j.with_site)} · ${plural(j.emails, "email", "emails")} found so far` : j.message)
+      : j.status === "cancelled" ? `Stopped. ${plural(j.emails, "email", "emails")} found before that.`
       : j.results.length ? `Found ${plural(j.emails, "email address", "email addresses")} for ${plural(j.found, "business", "businesses")}` : j.message || "No businesses found";
     const unsure = j.results.filter((r) => r.email && (r.quality === "risky" || r.email_source === "list")).length;
     const noSite = j.results.filter((r) => r.status === "no_site").length;
     if (!running && j.results.length) $("#f-note").dataset.extra = [
       unsure ? `${unsure} risky or not confirmed ${unsure === 1 ? "one is" : "ones are"} left unticked.` : "",
       noSite > j.results.length / 3 ? `${noSite} had no website, so their emails couldn't be checked. Ask the AI for businesses with their own website.` : ""].filter(Boolean).join(" ");
-    FX.setNum($("#fc-found .num"), j.found || (j.preview || []).length);
-    FX.setNum($("#fc-checked .num"), j.checked);
-    FX.setNum($("#fc-emails .num"), j.emails);
-    $("#fc-of").textContent = j.with_site ? ` / ${FX.fmt(j.with_site)}` : "";
-    const pct = !running ? 100 : st === 0 ? 6 : 8 + 92 * (j.with_site ? j.checked / j.with_site : 1);
+    const pct = !running ? 100 : 4 + 96 * (j.with_site ? j.checked / j.with_site : 0);
     $(".find-prog > i", root).style.width = `${pct}%`;
     $("#f-stop").style.display = running ? "" : "none";
     $("#f-note").innerHTML = j.status === "error" ? `<span style="color:var(--bad)">${esc(j.error)}</span>` : esc([j.note, $("#f-note").dataset.extra].filter(Boolean).join(" "));

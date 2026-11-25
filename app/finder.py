@@ -512,6 +512,9 @@ def start_list(label, text):
     if not rows:
         raise FinderError("Couldn't find any businesses in what you pasted. Paste the list with each business's "
                           "name and website (a table, a numbered list or spreadsheet rows all work).")
+    if not any(r.get("website") or r.get("email") for r in rows):
+        raise FinderError("There are no websites or email addresses in what you pasted, so there's nothing to check. "
+                          "Paste the AI's whole answer: each business with its website.")
     too_many = len(rows) > MAX_LIST
     rows = rows[:MAX_LIST]
     clean = []
