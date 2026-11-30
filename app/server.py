@@ -178,7 +178,6 @@ def api_settings(req):
         s["startup_enabled"] = False
         s["desktop_shortcut"] = False
     s["data_dir"] = db.DATA_DIR
-    s.pop("google_places_key", None)
     return s
 
 
@@ -278,16 +277,6 @@ def clean_password(pw, provider):
 def api_accounts(req):
     return {"accounts": [account_public(a) for a in db.q("SELECT * FROM accounts ORDER BY id")],
             "providers": {k: v["label"] for k, v in mailer.PROVIDERS.items()}}
-
-
-@route("POST", "/api/accounts/test")
-def api_accounts_test(req):
-    existing = db.q1("SELECT * FROM accounts WHERE id=?", (req.get("id"),)) if req.get("id") else None
-    cfg = account_cfg_from(req, existing)
-    pw = clean_password(req.get("password"), cfg["provider"]) or (mailer.account_password(existing) if existing else "")
-    if not pw:
-        raise ApiError("Please paste the password.")
-    return mailer.test_connection(cfg, pw)
 
 
 @route("POST", "/api/accounts")

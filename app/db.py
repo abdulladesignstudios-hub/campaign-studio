@@ -23,7 +23,6 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS imap_folders (account_id INTEGER, folder TEXT, uidvalidity TEXT, last_uid INTEGER DEFAULT 0,
   PRIMARY KEY(account_id, folder));
 CREATE TABLE IF NOT EXISTS finder_searches (id INTEGER PRIMARY KEY, created_at REAL, label TEXT, source TEXT, payload TEXT);
-CREATE TABLE IF NOT EXISTS domain_checks (domain TEXT PRIMARY KEY, ok INTEGER, checked_at REAL);
 
 CREATE TABLE IF NOT EXISTS accounts (
   id INTEGER PRIMARY KEY,
@@ -181,6 +180,10 @@ def init():
         if col not in cols:
             c.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, typ))
     c.execute("CREATE INDEX IF NOT EXISTS idx_msg_campaign ON messages(campaign_id, direction)")
+    # leftovers from older versions: the paid edition, the Google Maps extension (incl. its pairing key) and an
+    # unused domain cache
+    c.execute("DELETE FROM settings WHERE key IN ('ext_key', 'ext_browser', 'sell', 'google_places_key')")
+    c.execute("DROP TABLE IF EXISTS domain_checks")
 
 
 def q(sql, args=()):

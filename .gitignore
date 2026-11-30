@@ -7,9 +7,6 @@ data/
 running.lock
 port.txt
 
-# The extension copy the app makes for Chrome
-Maps Extension/
-
 # Build output (put the installer on the GitHub Releases page instead)
 build/
 release/

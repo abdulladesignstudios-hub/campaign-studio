@@ -73,11 +73,6 @@ def create_desktop_shortcut():
     return desktop_shortcut_path()
 
 
-def create_start_menu_shortcut():
-    create_lnk(start_menu_path())
-    return start_menu_path()
-
-
 def startup_enabled():
     return os.path.exists(startup_shortcut_path())
 

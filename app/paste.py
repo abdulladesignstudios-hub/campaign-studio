@@ -15,11 +15,22 @@ import re
 
 EMAIL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,18}")
 URL = re.compile(r"(?:https?://|www\.)[^\s<>()\[\]|,;\"']+", re.I)
-# a bare domain like smiledental.com or smile-dental.com.au (not part of an email address)
-DOMAIN = re.compile(r"(?<![@\w.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|biz|info|co|io|us|uk|au|nz|ca|ie|"
-                    r"de|fr|es|it|nl|be|ch|at|se|no|dk|fi|pt|in|sg|my|ph|za|ae|dental|health|clinic|law|legal|studio|"
-                    r"design|agency|shop|store|online|site|website|app|dev|ai|me|tv|fit|salon|cafe|restaurant)(?:\.[a-z]{2})?)"
-                    r"(?:/[^\s<>()\[\]|,;\"']*)?(?![\w@-])", re.I)
+# a bare domain like smiledental.com, smile-dental.com.au or kowalski.pl (not part of an email address). In loose text
+# it must end in a known ending or any two-letter country code written in lowercase (so "Mr.Ed" is not a website).
+GTLDS = ("com|net|org|biz|info|co|io|ai|me|tv|app|dev|xyz|pro|club|online|site|website|web|page|link|space|top|one|plus|"
+         "shop|store|boutique|fashion|style|jewelry|beauty|hair|salon|spa|fit|fitness|yoga|golf|dance|music|art|gallery|"
+         "photo|photography|design|graphics|studio|agency|media|digital|marketing|tech|software|systems|network|cloud|"
+         "solutions|services|consulting|company|group|partners|ventures|capital|fund|finance|money|tax|accountant|"
+         "insurance|law|legal|lawyer|attorney|dental|dentist|health|clinic|care|doctor|medical|hospital|pharmacy|vet|"
+         "pet|pets|restaurant|cafe|coffee|bar|pub|pizza|kitchen|menu|wine|beer|hotel|travel|tours|events|wedding|"
+         "flowers|florist|garden|farm|bio|eco|green|energy|solar|house|homes|land|estate|properties|realty|rentals|"
+         "construction|builders|contractors|roofing|plumbing|cleaning|repair|auto|cars|academy|school|education|"
+         "center|centre|works|world|global|today|life|live|news|london|nyc|berlin|paris|tokyo|sydney|melbourne|dubai|"
+         "africa|asia|eu")
+DOMAIN = re.compile(r"(?<![@\w.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:(?:" + GTLDS + r")|(?-i:[a-z]{2}))"
+                    r"(?:\.(?-i:[a-z]{2}))?)(?:/[^\s<>()\[\]|,;\"']*)?(?![\w@-])", re.I)
+# a value that sits under a "Website" heading: any domain-shaped value counts, whatever its ending
+ANY_DOMAIN = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\.?(?:/[^\s<>()\[\]|,;\"']*)?$", re.I)
 PHONE = re.compile(r"(?<![\w])(?:\+?\d[\d\s().-]{6,}\d)(?![\w])")
 MD_LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
 NUMBERED = re.compile(r"^\s*(?:\d{1,4}[.)]|[-*•·▪◦‣–])\s+")
@@ -53,16 +64,20 @@ def _value(s):
     return "" if NOT_A_VALUE.match(s) else s
 
 
-def _website(s):
+def _website(s, labelled=False):
+    """The website in s. labelled: s sits under a "Website" heading, so any domain-shaped value counts."""
     s = _clean(s)
     m = URL.search(s)
     if m:
         u = m.group(0).rstrip(".,)")
     else:
         m = DOMAIN.search(s.replace("mailto:", ""))
-        if not m or EMAIL.search(s[max(0, m.start() - 1):m.end() + 1]):
+        if m and not EMAIL.search(s[max(0, m.start() - 1):m.end() + 1]):
+            u = m.group(0).rstrip(".,)")
+        elif labelled and ANY_DOMAIN.match(s) and "@" not in s:
+            u = s.rstrip(".,)")
+        else:
             return ""
-        u = m.group(0).rstrip(".,)")
     if not re.match(r"^https?://", u, re.I):
         u = "https://" + u
     return u
@@ -92,7 +107,7 @@ def _from_cells(cells, mapping):
         if key == "email":
             v = _email(raw)
         elif key == "website":
-            v = _website(raw)
+            v = _website(raw, labelled=True)
         else:
             v = _value(raw)
         if v and not row.get(key):
@@ -202,7 +217,7 @@ def parse(text):
             key = _field_of(kv.group(1)) if kv else None
             if kv and key and not re.match(r"^\s*\d{1,4}[.)]\s", ln):
                 v = kv.group(2)
-                val = _email(v) if key == "email" else _website(v) if key == "website" else _value(v)
+                val = _email(v) if key == "email" else _website(v, labelled=True) if key == "website" else _value(v)
                 if key == "name" and re.search(r"contact|owner|person|dentist|doctor", kv.group(1), re.I):
                     key = "first_name"
                 if key == "name" and (cur is None or cur.get("name")):

@@ -6,7 +6,6 @@ import re
 import json
 import os
 import smtplib
-import socket
 import subprocess
 import threading
 import time
@@ -180,8 +179,7 @@ TYPO_DOMAINS = {
     "yahoo.con": "yahoo.com", "outlok.com": "outlook.com", "outlook.co": "outlook.com", "outlook.con": "outlook.com",
     "iclod.com": "icloud.com", "icloud.co": "icloud.com", "icoud.com": "icloud.com",
 }
-_domain_cache = {}
-DOMAIN_CHECK = True   # tests switch this off
+DOMAIN_CHECK = True   # tests switch this off (verify.py reads it)
 
 
 def _nslookup(domain, rtype):
@@ -192,38 +190,6 @@ def _nslookup(domain, rtype):
         return (out.stdout or "") + (out.stderr or "")
     except Exception:  # noqa: BLE001  (nslookup missing, timeout...)
         return None
-
-
-def domain_ok(domain):
-    """True if the domain can receive email, False if it definitely can't, None if we couldn't tell."""
-    domain = (domain or "").lower().strip(".")
-    if not domain or not DOMAIN_CHECK:
-        return None
-    if domain in _domain_cache:
-        return _domain_cache[domain]
-    row = db.q1("SELECT ok, checked_at FROM domain_checks WHERE domain=?", (domain,))
-    if row and time.time() - (row["checked_at"] or 0) < 30 * 86400:
-        _domain_cache[domain] = bool(row["ok"])
-        return _domain_cache[domain]
-    result = None
-    out = _nslookup(domain, "mx")
-    if out is not None:
-        low = out.lower()
-        if "mail exchanger" in low:
-            result = True
-        elif "non-existent domain" in low or "nxdomain" in low:
-            result = False
-    if result is None and out is not None:
-        try:  # no MX record: a domain with a normal address can still receive mail
-            socket.getaddrinfo(domain, 25)
-            result = True
-        except Exception:  # noqa: BLE001
-            result = None   # not sure (maybe offline) -> don't block anyone
-    if result is not None:
-        _domain_cache[domain] = result
-        db.run("INSERT OR REPLACE INTO domain_checks(domain, ok, checked_at) VALUES(?,?,?)",
-               (domain, 1 if result else 0, time.time()))
-    return result
 
 
 def skip_reason(camp, cl):
@@ -975,32 +941,6 @@ def find_extra_folders(M):
         if hit:
             found["all"] = hit
     return [found[r] for r in ("spam", "all", "archive", "trash") if r in found and found[r].upper() != "INBOX"]
-
-
-def find_spam_folder(M):
-    try:
-        typ, data = M.list()
-    except Exception:  # noqa: BLE001
-        return None
-    names = []
-    for line in data or []:
-        if not isinstance(line, bytes):
-            continue
-        text = line.decode("utf-8", "replace")
-        m = re.match(r'\((?P<flags>[^)]*)\)\s+(?:"[^"]*"|NIL)\s+(?P<name>.+)$', text)
-        if not m:
-            continue
-        name = m.group("name").strip()
-        if name.startswith('"') and name.endswith('"'):
-            name = name[1:-1].replace('\\"', '"')
-        if "\\junk" in m.group("flags").lower():
-            return name
-        names.append(name)
-    for cand in SPAM_NAMES:
-        for n in names:
-            if n.lower() == cand.lower():
-                return n
-    return None
 
 
 def _scan_folder(M, acct, folder, state):

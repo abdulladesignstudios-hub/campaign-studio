@@ -2,9 +2,11 @@
 
 **Free, open-source cold-email outreach that runs on your own Windows computer.** Think Instantly or Lemlist, but with no subscription and no cloud: your leads, emails and passwords never leave your PC.
 
-No list of leads yet? Ask an AI chat like Gemini or ChatGPT for businesses, paste its answer into Campaign Studio, and it visits each business's own website to find and check a real email address.
+Paste in a list of businesses from anywhere: a spreadsheet, a lead service or an AI chat. Campaign Studio visits each business's own website to find and check a real email address.
 
-![Dashboard](marketing/1-dashboard.png)
+[![Watch the 40-second video](marketing/promo-video.jpg)](../../releases/latest)
+
+**[Download the installer and watch the video on the Releases page](../../releases/latest)**
 
 ---
 
@@ -52,6 +54,8 @@ But no tool can promise zero bounces. A true "does this exact inbox exist?" chec
 
 ## What it does
 
+![Dashboard](marketing/1-dashboard.png)
+
 - **Campaigns:**
   - A first email plus follow-ups, sent slowly during your chosen hours.
   - Works from one or more Gmail accounts, or Zoho, Yahoo, iCloud or business email.
@@ -84,7 +88,7 @@ But no tool can promise zero bounces. A true "does this exact inbox exist?" chec
 ## Install
 
 ### Option 1: the installer (easiest)
-1. Download `CampaignStudio-Setup-<version>.exe` from the **Releases** page of this repository.
+1. Download `CampaignStudio-Setup-<version>.exe` from the **[Releases page](../../releases/latest)** of this repository.
 2. Windows may show **"Windows protected your PC"**. That happens with every new app that isn't code-signed. Click **More info → Run anyway**.
 3. Click **Install**. It installs just for you (no admin password needed) and opens the app.
 4. Follow the 4 steps on the Home screen: connect your email, add leads (import your own list, or use **Find leads**), write your emails, launch.
@@ -115,7 +119,7 @@ The `guide\` folder has an illustrated PDF guide.
 |---|---|
 | `app\` | The app: a small local web server in Python (`server.py`, `engine.py` sends, `paste.py` reads pasted lists, `finder.py` finds emails on websites, `verify.py` checks them) and the interface in `app\web\`. |
 | `guide\` | The PDF guide (made from the HTML file next to it). |
-| `marketing\` | Screenshots made from demo data, not real people. |
+| `marketing\` | Screenshots and the video cover, made from demo data, not real people. |
 | `installer\` | Builds the Windows installer (`build.py`) and the installer program itself (`setup_app.py`). |
 | `Start Campaign Studio.bat` | Runs the app straight from the source code. |
 | `Build Installer.bat` | Makes `release\CampaignStudio-Setup-<version>.exe`. |

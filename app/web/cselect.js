@@ -2,7 +2,7 @@
    Windows draws <select> menus in its own grey-and-blue style, which looks out of place in the app.
    This swaps every <select> for a button and menu in the app's own style. The real <select> stays in
    the page (hidden), so code keeps reading and setting .value and listening for "change" as before.
-   The same file is used by the browser extension. Add data-native to a <select> to keep the system one. */
+   Add data-native to a <select> to keep the system one. */
 (function () {
   "use strict";
   const CHEV = '<svg class="cs-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
