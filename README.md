@@ -4,8 +4,6 @@
 
 Paste in a list of businesses from anywhere: a spreadsheet, a lead service or an AI chat. Campaign Studio visits each business's own website to find and check a real email address.
 
-[![Watch the 40-second video](marketing/promo-video.jpg)](../../releases/latest)
-
 **[Download the installer and watch the video on the Releases page](../../releases/latest)**
 
 ---
@@ -53,8 +51,6 @@ But no tool can promise zero bounces. A true "does this exact inbox exist?" chec
 ---
 
 ## What it does
-
-![Dashboard](marketing/1-dashboard.png)
 
 - **Campaigns:**
   - A first email plus follow-ups, sent slowly during your chosen hours.
