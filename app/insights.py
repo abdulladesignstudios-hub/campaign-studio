@@ -49,9 +49,11 @@ def step_variant_stats(cid, steps):
 
 def activity(limit=40, campaign_id=None):
     only = " AND m.campaign_id=?" if campaign_id else ""
+    # a Gmail "message blocked" notice shows too (its email is marked 'blocked' and sent again later)
     rows = db.q("SELECT m.id, m.direction, m.kind, m.step, m.lead_email, m.created_at, m.campaign_id, "
                 "c.name AS campaign FROM messages m LEFT JOIN campaigns c ON c.id=m.campaign_id "
-                "WHERE m.kind IN ('campaign','manual','reply','unsubscribe','bounce')" + only +
+                "WHERE (m.kind IN ('campaign','manual','reply','unsubscribe','bounce') OR "
+                "(m.kind='blocked' AND m.direction='in'))" + only +
                 " ORDER BY m.created_at DESC LIMIT ?", ((campaign_id, limit) if campaign_id else (limit,)))
     names, items = {}, []
     for r in rows:
@@ -64,7 +66,7 @@ def activity(limit=40, campaign_id=None):
         if r["direction"] == "out":
             kind = "manual" if r["kind"] == "manual" else ("sent" if (r["step"] or 0) == 0 else "followup")
         else:
-            kind = {"reply": "reply", "unsubscribe": "unsub", "bounce": "bounce"}.get(r["kind"], "reply")
+            kind = {"reply": "reply", "unsubscribe": "unsub", "bounce": "bounce", "blocked": "blocked"}.get(r["kind"], "reply")
         items.append({"id": r["id"], "kind": kind, "email": r["lead_email"], "name": name, "company": company,
                       "step": (r["step"] or 0) + 1, "campaign": r["campaign"] or "", "campaign_id": r["campaign_id"],
                       "at": r["created_at"]})
@@ -109,24 +111,32 @@ def health(acct, since):
             "sent_today": engine.sent_today_account(acct["id"])}
 
 
-def insights(days):
+def insights(days, campaign_id=None):
+    """The Insights page: every campaign together, or one campaign (campaign_id)."""
     now = time.time()
     since = 0 if not days else db.local_midnight(now - (days - 1) * 86400)
-    sent = db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND kind='campaign' AND created_at>=?", (since,), 0)
+    camp = db.q1("SELECT * FROM campaigns WHERE id=?", (campaign_id,)) if campaign_id else None
+    cf, ca = (" AND campaign_id=?", (camp["id"],)) if camp else ("", ())
+    sent = db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND kind='campaign' AND created_at>=?" + cf,
+                  (since,) + ca, 0)
     contacted = db.val("SELECT COUNT(DISTINCT campaign_lead_id) FROM messages WHERE direction='out' AND kind='campaign' "
-                       "AND step=0 AND created_at>=?", (since,), 0)
-    replied = db.val("SELECT COUNT(*) FROM campaign_leads WHERE replied_at>=?", (since,), 0)
+                       "AND step=0 AND created_at>=?" + cf, (since,) + ca, 0)
+    replied = db.val("SELECT COUNT(*) FROM campaign_leads WHERE replied_at>=?" + cf, (since,) + ca, 0)
     interested = db.val("SELECT COUNT(*) FROM campaign_leads WHERE interest IN ('interested','meeting') AND "
-                        "COALESCE(replied_at, last_sent_at, 0)>=?", (since,), 0)
+                        "COALESCE(replied_at, last_sent_at, 0)>=?" + cf, (since,) + ca, 0)
     meetings = db.val("SELECT COUNT(*) FROM campaign_leads WHERE interest='meeting' AND "
-                      "COALESCE(replied_at, last_sent_at, 0)>=?", (since,), 0)
+                      "COALESCE(replied_at, last_sent_at, 0)>=?" + cf, (since,) + ca, 0)
     bounced = db.val("SELECT COUNT(*) FROM campaign_leads WHERE status='bounced' AND "
-                     "(COALESCE(last_sent_at, 0)>=? OR error LIKE 'Address rejected%')", (since,), 0)
-    unsub = db.val("SELECT COUNT(*) FROM campaign_leads WHERE status='unsubscribed' AND COALESCE(replied_at, 0)>=?",
-                   (since,), 0)
+                     "(COALESCE(last_sent_at, 0)>=? OR error LIKE 'Address rejected%')" + cf, (since,) + ca, 0)
+    unsub = db.val("SELECT COUNT(*) FROM campaign_leads WHERE status='unsubscribed' AND COALESCE(replied_at, 0)>=?" + cf,
+                   (since,) + ca, 0)
+    # Gmail refused to carry these (it thought they looked like spam). Not bounces: the addresses are fine and the
+    # emails are sent again later, but too many of them means an account is sending too much.
+    blocked = db.val("SELECT COUNT(*) FROM messages WHERE direction='in' AND kind='blocked' AND created_at>=?" + cf,
+                     (since,) + ca, 0)
 
     # daily series
-    first = db.val("SELECT MIN(created_at) FROM messages WHERE direction='out' AND kind='campaign'", (), None)
+    first = db.val("SELECT MIN(created_at) FROM messages WHERE direction='out' AND kind='campaign'" + cf, ca, None)
     span = days or (max(14, min(180, int((now - first) / 86400) + 1)) if first else 30)
     midnight = db.local_midnight(now)
     series = []
@@ -137,22 +147,22 @@ def insights(days):
             "date": time.strftime("%Y-%m-%d", time.localtime(start)),
             "label": time.strftime("%d %b", time.localtime(start)).lstrip("0"),
             "sent": db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND kind='campaign' AND created_at>=? "
-                           "AND created_at<?", (start, end), 0),
+                           "AND created_at<?" + cf, (start, end) + ca, 0),
             "replies": db.val("SELECT COUNT(*) FROM messages WHERE direction='in' AND kind IN ('reply','unsubscribe') "
-                              "AND created_at>=? AND created_at<?", (start, end), 0),
+                              "AND created_at>=? AND created_at<?" + cf, (start, end) + ca, 0),
         })
 
     # when replies arrive, and which send times get replies
     arrive = [[0] * 24 for _ in range(7)]
     for r in db.q("SELECT created_at FROM messages WHERE direction='in' AND kind IN ('reply','unsubscribe') AND "
-                  "created_at>=?", (since,)):
+                  "created_at>=?" + cf, (since,) + ca):
         lt = time.localtime(r["created_at"])
         arrive[lt.tm_wday][lt.tm_hour] += 1
     send_cells = [[[0, 0] for _ in range(24)] for _ in range(7)]
-    attribution = reply_attribution("replied_at>=?", (since,))
+    attribution = reply_attribution("replied_at>=?" + cf, (since,) + ca)
     replied_msgs = {(a["id"], a["step"]) for a in attribution}
     for m in db.q("SELECT campaign_lead_id, step, created_at FROM messages WHERE direction='out' AND kind='campaign' AND "
-                  "created_at>=?", (since,)):
+                  "created_at>=?" + cf, (since,) + ca):
         lt = time.localtime(m["created_at"])
         cell = send_cells[lt.tm_wday][lt.tm_hour]
         cell[0] += 1
@@ -165,27 +175,33 @@ def insights(days):
         by_step[a["step"]] = by_step.get(a["step"], 0) + 1
     steps = [{"step": k + 1, "replies": v, "share": _pct(v, len(attribution), 0)} for k, v in sorted(by_step.items())]
 
-    camps = []
+    # the leaderboard always compares every campaign, over the chosen time range like the rest of the page
+    camps, camp_list = [], []
     for c in db.q("SELECT * FROM campaigns WHERE status!='draft' ORDER BY created_at DESC"):
+        camp_list.append({"id": c["id"], "name": c["name"], "status": c["status"]})
         c_sent = db.val("SELECT COUNT(*) FROM messages WHERE campaign_id=? AND direction='out' AND kind='campaign' AND "
                         "created_at>=?", (c["id"], since), 0)
-        c_cont = db.val("SELECT COUNT(*) FROM campaign_leads WHERE campaign_id=? AND last_sent_at IS NOT NULL", (c["id"],), 0)
-        c_rep = db.val("SELECT COUNT(*) FROM campaign_leads WHERE campaign_id=? AND replied_at IS NOT NULL", (c["id"],), 0)
-        c_bnc = db.val("SELECT COUNT(*) FROM campaign_leads WHERE campaign_id=? AND status='bounced'", (c["id"],), 0)
-        c_int = db.val("SELECT COUNT(*) FROM campaign_leads WHERE campaign_id=? AND interest IN ('interested','meeting')",
-                       (c["id"],), 0)
+        c_cont = db.val("SELECT COUNT(DISTINCT campaign_lead_id) FROM messages WHERE campaign_id=? AND direction='out' "
+                        "AND kind='campaign' AND step=0 AND created_at>=?", (c["id"], since), 0)
+        c_rep = db.val("SELECT COUNT(*) FROM campaign_leads WHERE campaign_id=? AND replied_at>=?", (c["id"], since), 0)
+        c_bnc = db.val("SELECT COUNT(*) FROM campaign_leads WHERE campaign_id=? AND status='bounced' AND "
+                       "(COALESCE(last_sent_at, 0)>=? OR error LIKE 'Address rejected%')", (c["id"], since), 0)
+        c_int = db.val("SELECT COUNT(*) FROM campaign_leads WHERE campaign_id=? AND interest IN ('interested','meeting') "
+                       "AND COALESCE(replied_at, last_sent_at, 0)>=?", (c["id"], since), 0)
         camps.append({"id": c["id"], "name": c["name"], "status": c["status"], "sent": c_sent, "contacted": c_cont,
                       "replied": c_rep, "interested": c_int, "reply_rate": _pct(c_rep, c_cont),
                       "bounce_rate": _pct(c_bnc, c_cont)})
     camps.sort(key=lambda x: (x["reply_rate"], x["replied"]), reverse=True)
 
-    accounts = [health(a, since) for a in db.q("SELECT * FROM accounts ORDER BY id")]
+    acct_ids = set(db.jload(camp["account_ids"], [])) if camp else None
+    accounts = [health(a, since) for a in db.q("SELECT * FROM accounts ORDER BY id")
+                if acct_ids is None or a["id"] in acct_ids]
 
     # GitHub-style calendar: last 52 weeks
     cal_start = db.local_midnight(midnight - 363 * 86400 + 3 * 3600)
     per_day = {}
     for r in db.q("SELECT created_at FROM messages WHERE direction='out' AND kind IN ('campaign','manual') AND "
-                  "created_at>=?", (cal_start,)):
+                  "created_at>=?" + cf, (cal_start,) + ca):
         k = time.strftime("%Y-%m-%d", time.localtime(r["created_at"]))
         per_day[k] = per_day.get(k, 0) + 1
     calendar = []
@@ -232,15 +248,24 @@ def insights(days):
                      "text": "Bounce rate %s%%. %s" % (b_rate, "Healthy, your lists are clean." if b_rate < 2 else
                                                        "Keep it under 2%: remove old or guessed addresses." if b_rate < 5
                                                        else "Too high. This can get your email account blocked. Clean your lists.")})
+    if blocked:
+        tips.append({"tone": "warn" if blocked >= 3 else "info",
+                     "text": "Gmail stopped %s from going out because it thought %s like spam. These aren't bounces: "
+                             "the addresses are fine and the app sends %s again after a rest. If it keeps happening, "
+                             "lower the daily limit of the account that sent %s, or make the emails more personal."
+                             % ("1 email" if blocked == 1 else "%d emails" % blocked, "it looked" if blocked == 1
+                                else "they looked", "it" if blocked == 1 else "them", "it" if blocked == 1 else "them")})
     if not contacted:
-        tips.append({"tone": "info", "text": "Launch a campaign and your insights will appear here as emails go out "
-                                             "and replies come in."})
+        tips.append({"tone": "info", "text": ("This campaign hasn't sent anything in this time range yet." if camp else
+                                              "Launch a campaign and your insights will appear here as emails go out "
+                                              "and replies come in.")})
 
     return {
-        "days": days, "totals": {"sent": sent, "contacted": contacted, "replied": replied,
-                                 "reply_rate": _pct(replied, contacted), "interested": interested, "meetings": meetings,
-                                 "bounced": bounced, "bounce_rate": b_rate, "unsubscribed": unsub,
-                                 "positive_rate": _pct(interested, replied)},
+        "days": days, "campaign": camp["id"] if camp else None, "campaign_list": camp_list,
+        "totals": {"sent": sent, "contacted": contacted, "replied": replied,
+                   "reply_rate": _pct(replied, contacted), "interested": interested, "meetings": meetings,
+                   "bounced": bounced, "bounce_rate": b_rate, "unsubscribed": unsub, "blocked": blocked,
+                   "positive_rate": _pct(interested, replied)},
         "funnel": [{"label": "Contacted", "n": contacted}, {"label": "Replied", "n": replied},
                    {"label": "Interested", "n": interested}, {"label": "Meetings", "n": meetings}],
         "series": series, "arrive": arrive,

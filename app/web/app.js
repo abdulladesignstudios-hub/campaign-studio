@@ -600,7 +600,10 @@ async function viewHome(my) {
   bindFeed();
 }
 
-function homeKpiSig(s) { return [s.today_sent, s.capacity, s.sent_total, s.contacted, s.replies, s.reply_rate, s.interested, s.bounces, s.spark_sent, s.spark_replies]; }
+function homeKpiSig(s) { return [s.today_sent, s.capacity, s.sent_total, s.contacted, s.replies, s.reply_rate, s.interested, s.bounces, s.blocked, s.spark_sent, s.spark_replies]; }
+
+/* Gmail "message blocked" notices: not bounces (the address is fine, the email is sent again), but worth seeing */
+const blockedNote = (n) => (n ? `${n} blocked by Gmail, sent again later` : "");
 
 function homeKpis(s) {
   const cap = s.capacity || 0;
@@ -619,7 +622,7 @@ function homeKpis(s) {
     <div class="card kpi lift"><div class="top"><span class="ico green">${icon("star")}</span>Interested</div>
       <div class="value">${FX.num(s.interested, { key: "k-int" })}</div><div class="sub">marked in your Inbox</div></div>
     <div class="card kpi lift"><div class="top"><span class="ico ${bounceRate > 5 ? "red" : "amber"}">${icon("bounce")}</span>Bounced</div>
-      <div class="value">${FX.num(s.bounces, { key: "k-bnc" })}</div><div class="sub">${bounceRate ? bounceRate.toFixed(1) + "% · " : ""}removed automatically</div></div>`;
+      <div class="value">${FX.num(s.bounces, { key: "k-bnc" })}</div><div class="sub">${bounceRate ? bounceRate.toFixed(1) + "% · " : ""}${s.blocked ? blockedNote(s.blocked) : "removed automatically"}</div></div>`;
 }
 
 function homeCamps(s) {
@@ -641,6 +644,7 @@ const FEED_KIND = {
   reply: ["reply", "reply", (w) => `${w} replied`],
   unsub: ["ban", "unsub", (w) => `${w} unsubscribed`],
   bounce: ["bounce", "bounce", (w) => `Email to ${w} bounced`],
+  blocked: ["alert", "unsub", (w) => `Gmail blocked the email to ${w}. It will be sent again`],
 };
 function feedHTML(items, fresh = false) {
   if (!items.length) return `<div class="empty" style="padding:40px 16px"><p style="margin:0">Nothing yet. Activity shows up here the moment your first email goes out.</p></div>`;
@@ -649,7 +653,7 @@ function feedHTML(items, fresh = false) {
     const hidden = !!homePref("cs-hide-names");
     const who = hidden ? `<b>${esc(maskName(it.name || it.email))}</b>`
       : `<b>${esc(it.name || it.email)}</b>${it.company ? ` <span class="muted">· ${esc(it.company)}</span>` : ""}`;
-    const click = ["reply", "unsub", "manual"].includes(it.kind);
+    const click = ["reply", "unsub", "manual", "bounce", "blocked"].includes(it.kind);
     return `<div class="feed-item ${fresh ? "new" : ""} ${click ? "click" : ""}" style="--i:${Math.min(i, 12)}" ${click ? `data-mail="${esc(it.email)}"` : ""}>
       <span class="feed-ico ${cls}">${icon(ic)}</span>
       <div><div class="t">${text(who, it)}</div><div class="m">${it.campaign ? esc(it.campaign) + " · " : ""}<span data-at="${it.at}">${ago(it.at)}</span></div></div></div>`;
@@ -1226,7 +1230,7 @@ async function tabResults(ctx, body) {
       ${statCard("Contacted", s.contacted, `${s.sent} emails sent · ${s.sent_today} today`)}
       ${statCard("Replied", s.replied, `${s.reply_rate}% reply rate`)}
       ${statCard("Interested", s.interested, "marked in your inbox")}
-      ${statCard("Bounced", s.bounced, `${s.unsubscribed} unsubscribed`)}`;
+      ${statCard("Bounced", s.bounced, s.blocked ? `${blockedNote(s.blocked)} · ${s.unsubscribed} unsubscribed` : `${s.unsubscribed} unsubscribed`)}`;
   body.innerHTML = `
     <div class="grid stats" style="margin-bottom:16px" id="res-stats">${statsHTML(c.stats)}</div>
     <div class="card" style="margin-bottom:16px" id="res-steps">${stepsHTML(c)}</div>
@@ -1275,10 +1279,12 @@ async function viewInsights(my) {
   setTitle("Insights");
   let days = 30;
   try { days = +(localStorage.getItem("cs-ins-days") ?? 30); } catch (e) { /* ignore */ }
+  let camp = homePref("cs-ins-campaign");   // one campaign, or "" for all of them
   let heatMode = "arrive";
   view.innerHTML = `<div class="page">
     <div class="page-head"><div><h2>Insights</h2><p>What's working in your outreach, in plain English.</p></div>
-      <div class="seg" id="range">${[[7, "7 days"], [30, "30 days"], [90, "90 days"], [0, "All time"]].map(([d, l]) => `<button data-d="${d}" class="${d === days ? "on" : ""}">${l}</button>`).join("")}</div></div>
+      <div class="row" style="gap:12px;flex-wrap:wrap;justify-content:flex-end"><span id="ins-pick"></span>
+      <div class="seg" id="range">${[[7, "7 days"], [30, "30 days"], [90, "90 days"], [0, "All time"]].map(([d, l]) => `<button data-d="${d}" class="${d === days ? "on" : ""}">${l}</button>`).join("")}</div></div></div>
     <div id="ins-body"><div class="grid stats" style="margin-bottom:16px">${'<div class="card skel" style="height:118px"></div>'.repeat(5)}</div>
       <div class="grid split"><div class="card skel" style="height:300px"></div><div class="card skel" style="height:300px"></div></div></div></div>`;
   const body = $("#ins-body");
@@ -1294,7 +1300,7 @@ async function viewInsights(my) {
           ${FX.ring(Math.min(100, t.reply_rate * 10), { size: 46, stroke: 5, cls: "green" })}</div>
         <div class="card kpi lift"><div class="top"><span class="ico green">${icon("star")}</span>Positive replies</div><div class="value">${FX.num(t.interested, { key: "i-int" })}</div><div class="sub">${t.positive_rate}% of replies are interested</div></div>
         <div class="card kpi lift"><div class="top"><span class="ico">${icon("calendar")}</span>Meetings booked</div><div class="value">${FX.num(t.meetings, { key: "i-meet" })}</div><div class="sub">label replies in your Inbox</div></div>
-        <div class="card kpi lift"><div class="top"><span class="ico ${t.bounce_rate > 5 ? "red" : "amber"}">${icon("shield")}</span>Bounce rate</div><div class="value">${FX.num(t.bounce_rate, { dec: 1, suffix: "%", key: "i-br" })}</div><div class="sub">${t.bounce_rate < 2 ? "healthy" : t.bounce_rate < 5 ? "keep an eye on it" : "too high, clean your lists"}</div>
+        <div class="card kpi lift"><div class="top"><span class="ico ${t.bounce_rate > 5 ? "red" : "amber"}">${icon("shield")}</span>Bounce rate</div><div class="value">${FX.num(t.bounce_rate, { dec: 1, suffix: "%", key: "i-br" })}</div><div class="sub">${plural(t.bounced, "bounce")} · ${t.blocked ? blockedNote(t.blocked) : t.bounce_rate < 2 ? "healthy" : t.bounce_rate < 5 ? "keep an eye on it" : "too high, clean your lists"}</div>
           ${FX.ring(Math.max(0, 100 - t.bounce_rate * 10), { size: 46, stroke: 5, cls: t.bounce_rate < 2 ? "green" : t.bounce_rate < 5 ? "amber" : "red" })}</div>
       </div>
       <div class="grid split" style="margin-bottom:16px">
@@ -1323,13 +1329,13 @@ async function viewInsights(my) {
         <div class="card-body">${FX.calendar(d.calendar)}</div></div>
       <div class="grid cols-2">
         <div class="card"><div class="card-head"><div><h3>Campaign leaderboard</h3><p>Ranked by reply rate</p></div>${icon("trophy").replace("<svg", '<svg width="18" height="18" style="color:#f59e0b"')}</div>
-          ${d.campaigns.length ? `<div class="table-wrap"><table class="table"><tbody>${d.campaigns.map((c, i) => `<tr class="click" data-camp="${c.id}">
+          ${d.campaigns.length ? `<div class="table-wrap"><table class="table"><tbody>${d.campaigns.map((c, i) => `<tr class="click" data-camp="${c.id}" ${c.id === d.campaign ? 'style="background:var(--primary-soft)"' : ""}>
             <td style="width:34px"><span class="avatar sm" style="${i ? "background:var(--surface-3);color:var(--text-2)" : ""}">${i + 1}</span></td>
             <td><div class="cell-main">${esc(c.name)}</div><div class="cell-sub">${c.contacted} contacted · ${c.replied} replied · ${c.interested} interested</div>
               <div class="track" style="height:6px;border-radius:99px;background:var(--surface-3);margin-top:6px;overflow:hidden"><i style="display:block;height:100%;width:${(100 * c.reply_rate) / maxCamp}%;background:var(--grad);border-radius:99px;animation:grow 1s var(--out) both;transform-origin:left"></i></div></td>
             <td class="nowrap" style="text-align:right"><b style="font-size:16px">${c.reply_rate}%</b><div class="cell-sub">reply rate</div></td></tr>`).join("")}</tbody></table></div>`
             : `<div class="empty" style="padding:30px"><p style="margin:0">Launch a campaign to see it ranked here.</p></div>`}</div>
-        <div class="card"><div class="card-head"><div><h3>Email account health</h3><p>Higher is safer for your sender reputation</p></div>${icon("shield").replace("<svg", '<svg width="18" height="18" style="color:var(--muted)"')}</div>
+        <div class="card"><div class="card-head"><div><h3>Email account health</h3><p>${d.campaign ? "The accounts this campaign sends from" : "Higher is safer for your sender reputation"}</p></div>${icon("shield").replace("<svg", '<svg width="18" height="18" style="color:var(--muted)"')}</div>
           <div class="card-body stack">${d.accounts.length ? d.accounts.map((a) => `<div class="health">
             ${FX.ring(a.score, { size: 56, stroke: 6, cls: a.score >= 75 ? "green" : a.score >= 55 ? "amber" : "red", inner: `${a.score}` })}
             <div class="grow"><div class="row" style="gap:8px"><b style="overflow:hidden;text-overflow:ellipsis">${esc(a.email)}</b><span class="pill ${a.score >= 75 ? "ok" : a.score >= 55 ? "warn" : "bad"}">${esc(a.label)}</span></div>
@@ -1357,9 +1363,20 @@ async function viewInsights(my) {
     $$("tr[data-camp]").forEach((tr) => tr.onclick = () => { location.hash = `#/campaigns/${tr.dataset.camp}/results`; });
   };
 
+  const drawPick = (d) => {
+    const box = $("#ins-pick");
+    if (!box || !d.campaign_list.length) { if (box) box.innerHTML = ""; return; }
+    box.innerHTML = `<label class="home-pick">Showing<select id="ins-camp"><option value="">All campaigns</option>${d.campaign_list.map((c) => `<option value="${c.id}" ${c.id === d.campaign ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>`;
+    $("#ins-camp").onchange = (e) => { camp = e.target.value; homePref("cs-ins-campaign", camp || null); load(); };
+  };
   const load = async () => {
-    const d = await GET(`/api/insights?days=${days}`);
+    let d = await GET(`/api/insights?days=${days}${camp ? `&campaign=${camp}` : ""}`);
+    if (camp && d.campaign == null) {   // that campaign was deleted (or is a draft again)
+      camp = ""; homePref("cs-ins-campaign", null);
+      d = await GET(`/api/insights?days=${days}`);
+    }
     if (stale(my)) return;
+    drawPick(d);
     render(d);
   };
   $$("#range button").forEach((b) => b.onclick = async () => {
@@ -1620,7 +1637,7 @@ async function viewInbox(my, selected) {
     <div class="card inbox">
     <div class="inbox-list"><div class="card-head" style="flex-direction:column;align-items:stretch;gap:10px">
       <div class="row between"><h3>Replies</h3><button class="btn sm" id="refresh" title="Replies are checked every 3 minutes automatically">${icon("refresh")} Check now</button></div>
-      <div class="chips">${[["all", "All replies"], ["unread", "Unread"], ["interested", "Interested"], ["auto", "Auto-replies"]].map(([k, l]) => `<button class="chip ${k === filter ? "active" : ""}" data-f="${k}">${l}</button>`).join("")}</div></div>
+      <div class="chips">${[["all", "All replies"], ["unread", "Unread"], ["interested", "Interested"], ["auto", "Auto-replies"], ["undelivered", "Not delivered"]].map(([k, l]) => `<button class="chip ${k === filter ? "active" : ""}" data-f="${k}">${l}</button>`).join("")}</div></div>
       <div id="threads"></div></div>
     <div class="thread" id="thread"></div></div></div>`;
 
@@ -1630,9 +1647,10 @@ async function viewInbox(my, selected) {
     $("#threads").innerHTML = threads.length ? threads.map((t) => `
       <div class="thread-item ${t.unread ? "unread" : ""} ${t.email === selected ? "active" : ""}" data-email="${esc(t.email)}">
         <div class="top"><span class="who">${esc(t.name || t.email)}</span><span class="small muted nowrap">${ago(t.last_at)}</span></div>
-        <div class="row" style="gap:6px">${t.kind === "unsubscribe" ? '<span class="pill warn">Unsubscribed</span>' : ""}${t.kind === "auto" ? '<span class="pill">Auto-reply</span>' : ""}${t.interest && INTEREST[t.interest] ? `<span class="pill ${INTEREST[t.interest][1]}">${INTEREST[t.interest][0]}</span>` : ""}<span class="small muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.campaign || "")}</span></div>
+        <div class="row" style="gap:6px">${t.kind === "unsubscribe" ? '<span class="pill warn">Unsubscribed</span>' : ""}${t.kind === "auto" ? '<span class="pill">Auto-reply</span>' : ""}${t.kind === "bounce" ? '<span class="pill bad">Bounced</span>' : ""}${t.kind === "blocked" ? '<span class="pill warn" title="Gmail thought the email looked like spam. The address is fine; it will be sent again.">Blocked by Gmail</span>' : ""}${t.interest && INTEREST[t.interest] ? `<span class="pill ${INTEREST[t.interest][1]}">${INTEREST[t.interest][0]}</span>` : ""}<span class="small muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.campaign || "")}</span></div>
         <div class="snip">${esc(t.snippet || t.subject)}</div>
       </div>`).join("")
+      : filter === "undelivered" ? `<div class="empty" style="padding:40px 20px"><div class="art">${icon("checkCircle")}</div><h3>Nothing bounced</h3><p>Emails that bounce, or that Gmail blocks as spam, are listed here.</p></div>`
       : `<div class="empty" style="padding:40px 20px"><div class="art">${icon("inbox")}</div><h3>No replies yet</h3><p>When someone replies to a campaign email, it shows up here automatically. The app checks your Gmail every 3 minutes.</p></div>`;
     $$(".thread-item").forEach((el) => el.onclick = () => { selected = el.dataset.email; history.replaceState(null, "", `#/inbox/${encodeURIComponent(selected)}`); $$(".thread-item").forEach((x) => x.classList.toggle("active", x === el)); el.classList.remove("unread"); loadThread(); });
   };

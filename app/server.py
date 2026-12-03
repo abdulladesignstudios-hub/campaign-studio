@@ -117,6 +117,7 @@ def api_state(req):
     contacted = db.val("SELECT COUNT(*) FROM campaign_leads WHERE last_sent_at IS NOT NULL" + cf, ca, 0)
     replies = db.val("SELECT COUNT(*) FROM campaign_leads WHERE replied_at IS NOT NULL" + cf, ca, 0)
     bounces = db.val("SELECT COUNT(*) FROM campaign_leads WHERE status='bounced'" + cf, ca, 0)
+    blocked = db.val("SELECT COUNT(*) FROM messages WHERE direction='in' AND kind='blocked'" + cf, ca, 0)
     interested = db.val("SELECT COUNT(DISTINCT email) FROM campaign_leads WHERE interest IN ('interested','meeting')" + cf,
                         ca, 0)
     unread = db.val("SELECT COUNT(DISTINCT lead_email) FROM messages WHERE direction='in' AND is_read=0", (), 0)
@@ -158,7 +159,7 @@ def api_state(req):
         "spark_sent": spark, "spark_replies": [d["replies"] for d in chart],
         "checklist": {"account": bool(accounts), "leads": lead_count > 0, "campaign": has_campaign, "launched": launched},
         "today_sent": today_sent, "capacity": capacity, "sent_total": sent_total, "contacted": contacted,
-        "replies": replies, "bounces": bounces, "interested": interested, "unread": unread,
+        "replies": replies, "bounces": bounces, "blocked": blocked, "interested": interested, "unread": unread,
         "reply_rate": round(100.0 * replies / contacted, 1) if contacted else 0,
         "chart": chart, "active_campaigns": active, "problems": problems,
         "paused_all": db.get_setting("paused_all") == "1",
@@ -642,6 +643,9 @@ def campaign_stats(cid):
               "FROM campaign_leads WHERE campaign_id=?", (cid,)) or {}
     r = {k: (v or 0) for k, v in r.items()}
     r["sent"] = db.val("SELECT COUNT(*) FROM messages WHERE campaign_id=? AND direction='out' AND kind='campaign'", (cid,), 0)
+    # emails Gmail refused to carry (looked like spam): not bounces, they are sent again later
+    r["blocked"] = db.val("SELECT COUNT(*) FROM messages WHERE campaign_id=? AND direction='in' AND kind='blocked'",
+                          (cid,), 0)
     r["sent_today"] = engine.sent_today_campaign(cid)
     r["reply_rate"] = round(100.0 * r["replied"] / r["contacted"], 1) if r.get("contacted") else 0
     return r
@@ -931,7 +935,7 @@ def api_campaign_leads(req, cid):
 
 @route("GET", "/api/insights")
 def api_insights(req):
-    return insights.insights(as_int(req.query.get("days"), 30, 0, 3650))
+    return insights.insights(as_int(req.query.get("days"), 30, 0, 3650), as_int(req.query.get("campaign"), 0, 0) or None)
 
 
 @route("GET", "/api/activity")
@@ -1081,14 +1085,16 @@ def api_restart(req):
 @route("GET", "/api/inbox")
 def api_inbox(req):
     flt = req.query.get("filter") or "all"
+    # "undelivered": emails that bounced or that Gmail blocked, so you can see what happened to them
+    kinds = "('bounce','blocked')" if flt == "undelivered" else "('reply','unsubscribe','auto')"
     rows = db.q("SELECT lead_email, MAX(created_at) AS last_at, "
                 "SUM(CASE WHEN direction='in' AND is_read=0 THEN 1 ELSE 0 END) AS unread FROM messages "
                 "WHERE lead_email IN (SELECT DISTINCT lead_email FROM messages WHERE direction='in' AND kind IN "
-                "('reply','unsubscribe','auto')) GROUP BY lead_email ORDER BY last_at DESC LIMIT 500")
+                + kinds + ") GROUP BY lead_email ORDER BY last_at DESC LIMIT 500")
     out = []
     for r in rows:
         last_in = db.q1("SELECT subject, body, kind, created_at FROM messages WHERE lead_email=? AND direction='in' "
-                        "AND kind != 'bounce' ORDER BY created_at DESC LIMIT 1", (r["lead_email"],))
+                        "AND kind IN " + kinds + " ORDER BY created_at DESC LIMIT 1", (r["lead_email"],))
         cl = db.q1("SELECT cl.interest, cl.status, c.name AS campaign FROM campaign_leads cl LEFT JOIN campaigns c "
                    "ON c.id=cl.campaign_id WHERE cl.email=? ORDER BY COALESCE(cl.replied_at, cl.last_sent_at) DESC LIMIT 1",
                    (r["lead_email"],))
