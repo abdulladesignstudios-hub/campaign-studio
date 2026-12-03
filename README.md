@@ -115,7 +115,6 @@ The `guide\` folder has an illustrated PDF guide.
 |---|---|
 | `app\` | The app: a small local web server in Python (`server.py`, `engine.py` sends, `paste.py` reads pasted lists, `finder.py` finds emails on websites, `verify.py` checks them) and the interface in `app\web\`. |
 | `guide\` | The PDF guide (made from the HTML file next to it). |
-| `marketing\` | Screenshots and the video cover, made from demo data, not real people. |
 | `installer\` | Builds the Windows installer (`build.py`) and the installer program itself (`setup_app.py`). |
 | `Start Campaign Studio.bat` | Runs the app straight from the source code. |
 | `Build Installer.bat` | Makes `release\CampaignStudio-Setup-<version>.exe`. |
